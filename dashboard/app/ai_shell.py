@@ -50,6 +50,10 @@ class AIShell:
         self.per_session: defaultdict[str, int] = defaultdict(int)
         self.recent: deque[float] = deque()
 
+    def reset(self):
+        self.cache.clear()
+        self.per_session.clear()
+
     def _limited(self, sid: str) -> bool:
         now = time.time()
         while self.recent and now - self.recent[0] > 60:

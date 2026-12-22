@@ -2,6 +2,7 @@
 
 Every HTTP request is logged (scanners probing /cgi-bin, /onvif, etc.).
 """
+import asyncio
 import html
 import logging
 import os
@@ -10,16 +11,17 @@ import time
 
 from aiohttp import web
 
-from . import config
+from . import config, hardware
 from .reporter import emit, new_id
 
 log = logging.getLogger("web")
 
 WEB_DIR = os.path.join(os.path.dirname(__file__), "web")
-WEB_IDLE = 900  # a "web session" = requests from one IP with < 15 min gap
+WEB_IDLE = 30   # HTTP has no clear end: a "web session" ends after 30 s without a request
 
-_web_sessions: dict[str, dict] = {}   # ip -> {"id", "last"}
-_cookies: dict[str, str] = {}         # cookie -> username
+_web_sessions: dict[str, dict] = {}   # ip -> {"id", "last", "started"}
+_sweeper: asyncio.Task | None = None
+_cookies: dict[str, str] = {}         # cookie -> ip that logged in
 
 
 def _load(name: str) -> str:
@@ -30,12 +32,36 @@ def _load(name: str) -> str:
 def _web_session(ip: str, port: int, ua: str) -> str:
     now = time.time()
     s = _web_sessions.get(ip)
-    if not s or now - s["last"] > WEB_IDLE:
-        s = {"id": new_id("http"), "last": now}
+    if not s:
+        s = {"id": new_id("http"), "last": now, "started": now}
         _web_sessions[ip] = s
         emit("session_start", session=s["id"], proto="http", src_ip=ip, src_port=port, client=ua)
+        hardware.on_connect(s["id"], ip, "http")
     s["last"] = now
+    hardware.on_activity(s["id"])
     return s["id"]
+
+
+def _end_session(ip: str, reason: str):
+    s = _web_sessions.pop(ip, None)
+    if s:
+        emit("session_end", session=s["id"], proto="http", src_ip=ip, reason=reason,
+             duration=round(s["last"] - s["started"], 1), commands=0, downloads=[])
+        hardware.on_end(s["id"])
+
+
+def _drop_ip(ip: str):
+    """The IP was blocked: its cookies and its web session are gone."""
+    for c in [c for c, owner in _cookies.items() if owner == ip]:
+        del _cookies[c]
+    _end_session(ip, "blocked")
+
+
+async def _sweep():
+    while True:
+        await asyncio.sleep(5)
+        for ip in [ip for ip, s in _web_sessions.items() if time.time() - s["last"] > WEB_IDLE]:
+            _end_session(ip, "idle")
 
 
 def _peer(request: web.Request):
@@ -46,6 +72,11 @@ def _peer(request: web.Request):
 @web.middleware
 async def log_everything(request: web.Request, handler):
     ip, port = _peer(request)
+    if hardware.is_blocked(ip):
+        hardware.refused(ip, "http")
+        if request.transport:
+            request.transport.abort()
+        return web.Response(status=403)
     ua = request.headers.get("User-Agent", "")
     sid = _web_session(ip, port, ua)
     request["sid"], request["ip"] = sid, ip
@@ -84,10 +115,11 @@ async def login(request):
     emit("login_attempt", session=request["sid"], proto="http", src_ip=request["ip"],
          username=user, password=pw, success=ok,
          client=request.headers.get("User-Agent", "")[:500])
+    hardware.on_login(request["sid"], ok)
     if not ok:
         return _page("login.html", ERROR="Invalid user name or password.")
     token = secrets.token_hex(16)
-    _cookies[token] = user
+    _cookies[token] = request["ip"]
     resp = web.HTTPFound("/live")
     resp.set_cookie("sid_cam", token, httponly=True)
     raise resp
@@ -131,5 +163,8 @@ async def start():
     await runner.setup()
     site = web.TCPSite(runner, "0.0.0.0", config.WEB_PORT)
     await site.start()
+    hardware.on_block(_drop_ip)
+    global _sweeper
+    _sweeper = asyncio.create_task(_sweep())
     log.info("Web honeypot listening on %s", config.WEB_PORT)
     return runner

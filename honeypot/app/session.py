@@ -1,11 +1,14 @@
 """One attacker connection (SSH or Telnet): bookkeeping + events."""
+import re
 import time
 from collections import defaultdict
 
 from . import config
-from . import ai_client
+from . import ai_client, hardware
 from .fakeshell import FakeShell
 from .reporter import emit, new_id
+
+DOWNLOAD_TOOLS = re.compile(r"\b(wget|curl|tftp|ftpget)\s")
 
 _active_per_ip: "defaultdict[str, int]" = defaultdict(int)
 
@@ -15,7 +18,8 @@ def ip_allowed(ip: str) -> bool:
 
 
 class Session:
-    def __init__(self, proto: str, src_ip: str, src_port: int, client_version: str = ""):
+    def __init__(self, proto: str, src_ip: str, src_port: int, client_version: str = "",
+                 kick=None):
         self.id = new_id(proto)
         self.proto = proto
         self.ip = src_ip
@@ -31,6 +35,15 @@ class Session:
         _active_per_ip[src_ip] += 1
         emit("session_start", session=self.id, proto=proto, src_ip=src_ip, src_port=src_port,
              client=client_version)
+        self.end_reason = ""
+        self._kick = kick
+        hardware.on_connect(self.id, src_ip, proto, self.kick)
+
+    def kick(self):
+        """Close the connection now (the IP was blocked)."""
+        self.end_reason = "blocked"
+        if self._kick:
+            self._kick()
 
     def check_login(self, username: str, password: str) -> bool:
         self.login_attempts += 1
@@ -40,6 +53,7 @@ class Session:
         if ok:
             self.username = username
             self.shell = FakeShell(username)
+        hardware.on_login(self.id, ok)
         return ok
 
     async def run(self, line: str) -> str:
@@ -68,6 +82,7 @@ class Session:
         emit("command", session=self.id, proto=self.proto, src_ip=self.ip, command=line,
              output=out[:4000], think_time=think, n=self.commands, engine=engine,
              ai_error=ai_error)
+        hardware.on_command(self.id, download=bool(DOWNLOAD_TOOLS.search(line)))
         return out
 
     def mark_prompt(self):
@@ -75,6 +90,8 @@ class Session:
 
     def close(self, reason: str):
         _active_per_ip[self.ip] = max(0, _active_per_ip[self.ip] - 1)
-        emit("session_end", session=self.id, proto=self.proto, src_ip=self.ip, reason=reason,
+        emit("session_end", session=self.id, proto=self.proto, src_ip=self.ip,
+             reason=self.end_reason or reason,
              duration=round(time.time() - self.started, 1), commands=self.commands,
              downloads=self.shell.downloads if self.shell else [])
+        hardware.on_end(self.id)

@@ -13,6 +13,7 @@ services:
     # no env_file here on purpose: the honeypot never holds API keys or tokens
     environment:
       COLLECTOR_URL: http://dashboard:5000/ingest
+      GPIOZERO_PIN_FACTORY: mock        # virtual pins; a physical Pi would use lgpio
       ALLOW_NET: 172.30.0.0/24          # the only place the honeypot may send traffic
     ports:
       - "2222:2222"     # SSH
@@ -59,14 +60,18 @@ services:
     build: ./attacker
     profiles: [attack]
     command: ["python", "bot.py", "camera"]
-    networks: [attacknet]
+    networks:
+      attacknet:
+        ipv4_address: 172.31.0.50     # fixed: blocking the bot never blocks the attacker
 
   attacker:
     build: ./attacker
     profiles: [attack]
     stdin_open: true
     tty: true
-    networks: [attacknet]
+    networks:
+      attacknet:
+        ipv4_address: 172.31.0.60
 
 networks:
   honeynet:          # honeypot <-> dashboard (internal side)

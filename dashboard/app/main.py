@@ -10,6 +10,7 @@ import time
 from aiohttp import web, WSMsgType
 
 from .ai_shell import AIShell
+from .control import Control
 from .db import DB, DOWNLOAD_WORDS
 from .llm import LLM
 from .telegram import Telegram, esc, fmt_time
@@ -20,6 +21,7 @@ log = logging.getLogger("dashboard")
 DATA = os.environ.get("DATA_DIR", "/data")
 KEY_FILE = os.environ.get("INGEST_KEY_FILE", "/keys/ingest.key")
 STATIC = os.path.join(os.path.dirname(__file__), "static")
+OWN_HOSTS = {"127.0.0.1:5000", "localhost:5000"}
 NEW_IP_WINDOW = 600      # alert again for the same IP only after 10 min of silence
 BRUTE_THRESHOLD = 5      # failed logins from one IP in 10 min -> brute-force alert
 
@@ -48,7 +50,10 @@ class Hub:
                            os.path.join(DATA, "telegram_chat_id"))
         self.llm = LLM()
         self.ai_shell = AIShell(self.llm)
+        self.control = Control()
         self.last_heartbeat = 0.0
+        self.status = self.db.last_of("sensor_status") or {}   # refreshed by every heartbeat
+        self.gpio: dict | None = None                          # latest pin state, memory only
         self.brute_alerted: dict[str, float] = {}
 
     # ---------------------------------------------------------------- live push
@@ -63,15 +68,15 @@ class Hub:
             self.clients.discard(ws)
 
     def sensor_info(self) -> dict:
-        st = self.db.last_of("sensor_status") or {}
+        st = self.status
         hb = max(self.last_heartbeat, self.db.last_ts())
-        return {"online": time.time() - hb < 75, "last_seen": hb,
+        return {"online": time.time() - hb < 35, "last_seen": hb,
                 "egress_blocked": st.get("egress_blocked"), "egress_firewall": st.get("egress_firewall"),
                 "device": st.get("device"), "ports": st.get("ports")}
 
     def snapshot(self) -> dict:
         return {"kind": "snapshot", "sessions": self.db.sessions(), "stats": self.db.stats(),
-                "events": self.db.recent_events(), "sensor": self.sensor_info(),
+                "events": self.db.recent_events(), "gpio": self.gpio, "sensor": self.sensor_info(),
                 "telegram": self.tg.status(), "ai": self.llm.status(), "now": time.time()}
 
     # ---------------------------------------------------------------- alerts
@@ -97,6 +102,10 @@ class Hub:
             if any(w in cmd + " " for w in DOWNLOAD_WORDS):
                 self.tg.alert(f"📥 <b>Malware download attempt</b> from <code>{esc(ip)}</code>\n<code>{esc(cmd[:300])}</code>")
                 return "download"
+        elif t == "ip_blocked":
+            self.tg.alert(f"⛔ <b>Attacker blocked</b>\n<code>{esc(ip)}</code> · "
+                          f"{int(ev.get('closed_sessions') or 0)} open session(s) closed")
+            return "blocked"
         elif t == "session_end" and sess and sess.get("commands"):
             cmds = [e.get("command", "") for e in self.db.session_events(ev["session"]) if e.get("type") == "command"]
             lines = "\n".join(esc(c[:80]) for c in cmds[:8])
@@ -105,19 +114,38 @@ class Hub:
                           f"{sess['commands']} commands in {ev.get('duration', 0)}s\n<pre>{lines}{more}</pre>")
         return None
 
+    async def set_gpio(self, state):
+        if isinstance(state, dict) and state != self.gpio:
+            self.gpio = state
+            await self.broadcast({"kind": "gpio", "gpio": state})
+
+    async def reset(self):
+        """Clear the demo data. The Telegram chat, the keys and the sensor status stay."""
+        self.db.clear()
+        self.ai_shell.reset()
+        self.brute_alerted.clear()
+        self.control.send("reset")
+        await self.broadcast(self.snapshot())
+
     # ---------------------------------------------------------------- ingest
     async def ingest(self, events: list[dict]):
         for ev in events:
             if not isinstance(ev, dict) or "type" not in ev:
                 continue
             self.last_heartbeat = time.time()
+            if ev["type"] == "gpio":
+                await self.set_gpio(ev.get("state"))
+                continue
             if ev["type"] == "heartbeat":
+                if isinstance(ev.get("status"), dict):
+                    self.status = ev["status"]
+                await self.set_gpio(ev.get("gpio"))
                 await self.broadcast({"kind": "sensor", "sensor": self.sensor_info()})
                 continue
             sess = self.db.add_event(ev)
             alarm = self.alerts_for(ev, sess)
             if ev["type"] == "sensor_status":
-                self.last_heartbeat = time.time()
+                self.status = ev
             await self.broadcast({"kind": "event", "event": ev, "session": sess, "alarm": alarm,
                                   "stats": self.db.stats(), "sensor": self.sensor_info(),
                                   "telegram": self.tg.status(), "ai": self.llm.status()})
@@ -143,7 +171,35 @@ async def h_ai_shell(request: web.Request):
     return web.json_response(res)
 
 
+async def h_control(request: web.Request):
+    """Long poll of the honeypot: answers at once when there is a command."""
+    if not hmac.compare_digest(request.headers.get("X-Ingest-Token", ""), hub.key):
+        return web.json_response({"ok": False}, status=401)
+    return web.json_response({"commands": await hub.control.wait()})
+
+
+def own_origin(request: web.Request) -> bool:
+    """True only for the dashboard page itself. Stops other websites (CSRF, DNS rebinding)."""
+    host = request.headers.get("Host", "")
+    return host in OWN_HOSTS and request.headers.get("Origin") == f"http://{host}"
+
+
+async def h_action(request: web.Request):
+    if not own_origin(request):
+        return web.json_response({"ok": False, "error": "wrong origin"}, status=403)
+    action = request.match_info["action"]
+    if action == "reset":
+        await hub.reset()
+    elif not hub.control.connected:
+        return web.json_response({"ok": False, "error": "the honeypot is not connected"}, status=503)
+    else:
+        hub.control.send({"block": "press_button", "unblock": "unblock_all"}[action])
+    return web.json_response({"ok": True})
+
+
 async def h_ws(request: web.Request):
+    if not own_origin(request):
+        return web.Response(status=403)
     ws = web.WebSocketResponse(heartbeat=20)
     await ws.prepare(request)
     hub.clients.add(ws)
@@ -187,6 +243,8 @@ def make_app():
     app.add_routes([
         web.post("/ingest", h_ingest),
         web.post("/ai/shell", h_ai_shell),
+        web.get("/control", h_control),
+        web.post("/api/{action:block|unblock|reset}", h_action),
         web.get("/ws", h_ws),
         web.get("/api/session/{sid}", h_session),
         web.get("/", h_index),

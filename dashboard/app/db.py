@@ -38,6 +38,11 @@ class DB:
              json.dumps(ev, ensure_ascii=False)))
         if sid:
             ts = ev.get("ts", time.time())
+            if t not in ("session_start", "session_end"):
+                # after "Reset demo" an open connection goes on: give it a row again
+                self.c.execute("INSERT OR IGNORE INTO sessions(id,proto,src_ip,client,started,last) "
+                               "VALUES(?,?,?,?,?,?)",
+                               (sid, ev.get("proto"), ev.get("src_ip"), ev.get("client", ""), ts, ts))
             if t == "session_start":
                 self.c.execute(
                     "INSERT OR IGNORE INTO sessions(id,proto,src_ip,src_port,client,started,last) "
@@ -105,6 +110,11 @@ class DB:
             "downloads": q("SELECT COALESCE(SUM(downloads),0) FROM sessions"),
             "http_requests": q("SELECT COUNT(*) FROM events WHERE type='http_request'"),
         }
+
+    def clear(self):
+        self.c.execute("DELETE FROM events")
+        self.c.execute("DELETE FROM sessions")
+        self.c.commit()
 
     def seen_ip_since(self, ip: str, since: float, exclude_sid: str) -> bool:
         r = self.c.execute("SELECT 1 FROM sessions WHERE src_ip=? AND last>=? AND id!=? LIMIT 1",

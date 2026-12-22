@@ -2,7 +2,7 @@
 import asyncio
 import logging
 
-from . import config
+from . import config, hardware
 from .session import Session, ip_allowed
 
 log = logging.getLogger("telnet")
@@ -81,10 +81,14 @@ class TelnetIO:
 
 async def handle(reader: asyncio.StreamReader, writer: asyncio.StreamWriter):
     ip, port = writer.get_extra_info("peername")[:2]
+    if hardware.is_blocked(ip):
+        hardware.refused(ip, "telnet")
+        writer.transport.abort()
+        return
     if not ip_allowed(ip):
         writer.close()
         return
-    sess = Session("telnet", ip, port)
+    sess = Session("telnet", ip, port, kick=writer.transport.abort)
     io = TelnetIO(reader, writer)
     reason = "closed"
     try:

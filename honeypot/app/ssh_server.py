@@ -5,7 +5,7 @@ import os
 
 import asyncssh
 
-from . import config
+from . import config, hardware
 from .session import Session, ip_allowed
 
 log = logging.getLogger("ssh")
@@ -24,7 +24,12 @@ class HoneySSHServer(asyncssh.SSHServer):
     def connection_made(self, conn):
         self.conn = conn
         ip, port = conn.get_extra_info("peername")[:2]
-        self.sess = Session("ssh", ip, port, conn.get_extra_info("client_version") or "")
+        if hardware.is_blocked(ip):
+            hardware.refused(ip, "ssh")
+            conn.abort()
+            return
+        self.sess = Session("ssh", ip, port, conn.get_extra_info("client_version") or "",
+                            kick=conn.abort)
         _sessions[conn] = self.sess
         if not ip_allowed(ip):
             conn.close()
