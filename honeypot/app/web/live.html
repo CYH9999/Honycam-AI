@@ -108,5 +108,10 @@
   frame(); setInterval(frame, 80);
 })();
 </script>
+<script>
+setInterval(function () {
+  fetch("/keepalive", { method: "POST" }).then(function (r) { if (r.status === 410) location.replace("/live"); }).catch(function () {});
+}, 3000);
+</script>
 </body>
 </html>

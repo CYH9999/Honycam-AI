@@ -6,6 +6,7 @@ import asyncio
 import html
 import logging
 import os
+import re
 import secrets
 import time
 
@@ -17,9 +18,12 @@ from .reporter import emit, new_id
 log = logging.getLogger("web")
 
 WEB_DIR = os.path.join(os.path.dirname(__file__), "web")
-WEB_IDLE = 30   # HTTP has no clear end: a "web session" ends after 30 s without a request
+WEB_IDLE = 8    # HTTP has no clear end: a "web session" ends 8 s after its last sign of life
+KEEPALIVE = "/keepalive"     # sent every 3 s by the open pages /live and /cloud
+MOBILE = re.compile(r"Android|iPhone|iPad|iPod|Mobile", re.I)
 
-_web_sessions: dict[str, dict] = {}   # ip -> {"id", "last", "started"}
+# one web session per IP and kind of browser (Docker gives phones and this laptop the same IP)
+_web_sessions: dict[tuple[str, bool], dict] = {}   # (ip, mobile) -> {"id", "last", "alive", "started"}
 _cloud_cookies: dict[str, str] = {}   # same for the fake cloud page
 _sweeper: asyncio.Task | None = None
 _cookies: dict[str, str] = {}         # cookie -> ip that logged in
@@ -32,20 +36,22 @@ def _load(name: str) -> str:
 
 def _web_session(ip: str, port: int, ua: str) -> str:
     now = time.time()
-    s = _web_sessions.get(ip)
+    who = (ip, bool(MOBILE.search(ua)))
+    s = _web_sessions.get(who)
     if not s:
         s = {"id": new_id("http"), "last": now, "started": now}
-        _web_sessions[ip] = s
+        _web_sessions[who] = s
         emit("session_start", session=s["id"], proto="http", src_ip=ip, src_port=port, client=ua)
-        hardware.on_connect(s["id"], ip, "http")
-    s["last"] = now
+        hardware.on_connect(s["id"], ip, "http", mobile=who[1])
+    s["last"] = s["alive"] = now
     hardware.on_activity(s["id"])
     return s["id"]
 
 
-def _end_session(ip: str, reason: str):
-    s = _web_sessions.pop(ip, None)
+def _end_session(who: tuple[str, bool], reason: str):
+    s = _web_sessions.pop(who, None)
     if s:
+        ip = who[0]
         emit("session_end", session=s["id"], proto="http", src_ip=ip, reason=reason,
              duration=round(s["last"] - s["started"], 1), commands=0, downloads=[])
         hardware.on_end(s["id"])
@@ -56,14 +62,15 @@ def _drop_ip(ip: str):
     for jar in (_cookies, _cloud_cookies):
         for c in [c for c, owner in jar.items() if owner == ip]:
             del jar[c]
-    _end_session(ip, "blocked")
+    for mobile in (False, True):
+        _end_session((ip, mobile), "blocked")
 
 
 async def _sweep():
     while True:
-        await asyncio.sleep(5)
-        for ip in [ip for ip, s in _web_sessions.items() if time.time() - s["last"] > WEB_IDLE]:
-            _end_session(ip, "idle")
+        await asyncio.sleep(0.5)
+        for who in [w for w, s in _web_sessions.items() if time.time() - s["alive"] > WEB_IDLE]:
+            _end_session(who, "idle")
 
 
 def _peer(request: web.Request):
@@ -74,6 +81,17 @@ def _peer(request: web.Request):
 @web.middleware
 async def log_everything(request: web.Request, handler):
     ip, port = _peer(request)
+    # Keep-alive of an open page: no event, and not an activity for the block target.
+    # Only the exact empty request counts, so nothing can be hidden in it.
+    if request.path_qs == KEEPALIVE and request.method == "POST" and not request.can_read_body:
+        if hardware.is_blocked(ip):
+            if request.transport:
+                request.transport.abort()
+            return web.Response(status=403)
+        s = _web_sessions.get((ip, bool(MOBILE.search(request.headers.get("User-Agent", "")))))
+        if s:
+            s["alive"] = time.time()
+        return web.Response(status=204 if s else 410, headers={"Server": "Boa/0.94.14rc21"})
     if hardware.is_blocked(ip):
         hardware.refused(ip, "http")
         if request.transport:

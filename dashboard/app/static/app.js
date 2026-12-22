@@ -1,6 +1,8 @@
 // The page: live data from the dashboard server, shown as text and given to the board view.
 // Every string that an attacker or the LLM wrote goes through esc() or textContent.
 import { PARTS } from "./parts.js";
+import { SAY, speak, silence, verdict as verdictSpeech } from "./speech.js";
+import { openReport, closeReport } from "./report.js";
 
 const $ = id => document.getElementById(id);
 const esc = s => String(s ?? "").replace(/[&<>"']/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
@@ -50,6 +52,8 @@ function beep(freq, dur, when, vol = 0.18) {
   o.connect(g).connect(actx.destination); o.start(actx.currentTime + when); o.stop(actx.currentTime + when + dur + 0.02);
 }
 function alarm(kind, ev) {      // logins and downloads are heard through the buzzer pin itself
+  const say = { login_success: "login", honeytoken_used: "stolen", blocked: "blocked" }[kind];
+  if (soundOn && say) speak(SAY[say]);
   if (kind === "login_success") flash("Attacker logged in");
   else if (kind === "honeytoken_used") {
     flash(`STOLEN KEY USED from ${ev.src_ip}` + (ev.read_by ? `, read by ${ev.read_by}` : ""), false, 9000);
@@ -62,8 +66,14 @@ function alarm(kind, ev) {      // logins and downloads are heard through the bu
 $("bSound").onclick = () => {
   actx ||= new (window.AudioContext || window.webkitAudioContext)();
   soundOn = !soundOn; $("bSound").textContent = soundOn ? "Sound on" : "Enable sound"; $("bSound").classList.toggle("on", soundOn);
-  beep(740, .1, 0, .08);
+  if (soundOn) beep(740, .1, 0, .08); else silence();
 };
+const spoken = new Map();         // ip -> verdict already spoken (the AI text arrives later with the same verdict)
+function sayVerdict(m) {
+  const text = verdictSpeech(m.analysis), key = m.sessions[0] + (text || [""])[0];
+  if (!text || spoken.get(m.ip) === key) return;
+  spoken.set(m.ip, key); if (soundOn) speak(text);
+}
 function flash(text, info, ms = 3500) {
   const f = $("flash"); f.textContent = text; f.classList.toggle("info", !!info); f.classList.add("show");
   clearTimeout(flash.t); flash.t = setTimeout(() => f.classList.remove("show"), ms);
@@ -80,12 +90,17 @@ $("bView").onclick = () => view?.resetView();
 const menu = open => { $("menu").hidden = !open; $("bMenu").setAttribute("aria-expanded", open); };
 $("bMenu").onclick = e => { e.stopPropagation(); menu($("menu").hidden); if (!$("menu").hidden) $("mSessions").focus(); };
 document.addEventListener("click", () => menu(false));
-document.addEventListener("keydown", e => { if (e.key === "Escape") { menu(false); drawer(false); } });
+document.addEventListener("keydown", e => { if (e.key === "Escape") { if (!$("report").hidden) closeReport(); else { menu(false); drawer(false); } } });
 function drawer(open) { $("drawer").classList.toggle("open", open); $("drawer").inert = !open; if (open) { renderList(); $("feed").scrollTop = 1e9; $("bClose").focus(); } }
 $("mSessions").onclick = () => drawer(true); $("bClose").onclick = () => drawer(false);
 $("mUnblock").onclick = async () => { if (await act("unblock")) flash("All addresses unblocked", true); };
 $("mReset").onclick = () => { $("confirm").returnValue = ""; $("confirm").showModal(); };
 $("confirm").onclose = async () => { if ($("confirm").returnValue === "yes" && await act("reset")) { focus = null; $("follow").checked = true; flash("Demo data cleared", true); } };
+$("rPrint").onclick = () => window.print(); $("rClose").onclick = closeReport;
+$("verdict").onclick = async e => {
+  if (!e.target.closest("#bReport") || !focus) return;
+  try { await openReport(focus, esc, clean); } catch (err) { console.warn(err); flash("The report could not be created", true); }
+};
 $("bFollow").onclick = () => { $("follow").checked = true; followNewest(); };
 $("follow").onchange = () => { if ($("follow").checked) followNewest(); };
 
@@ -98,7 +113,8 @@ function renderStatus(m) {
     pill("pSensor", s.online ? "ok" : "bad", s.online ? "sensor: online" : "sensor: offline");
     if (s.egress_blocked === true) pill("pEgress", "ok", "egress: blocked ✓"); else if (s.egress_blocked === false) pill("pEgress", "bad", "egress: OPEN");
   }
-  if (t) {
+  if (t) $("pTg").hidden = t.state === "disabled";
+  if (t && t.state !== "disabled") {
     const x = { ok: ["ok", "telegram: on"], not_configured: ["warn", "telegram: no token"], waiting_for_chat: ["warn", "telegram: message your bot"], checking: ["warn", "telegram: checking"], error: ["bad", "telegram: error"], offline: ["warn", "telegram: offline"] }[t.state];
     pill("pTg", x[0], x[1] + (t.queued ? ` · ${t.queued} waiting` : ""), t.error);
   }
@@ -134,7 +150,7 @@ let shownVerdict = null;
 function renderVerdict(a, rows) {
   const key = a ? JSON.stringify(a) : rows.length ? "wait" : "none"; if (key === shownVerdict) return; shownVerdict = key;
   if (!a) { $("verdict").innerHTML = `<div class="top"><h2>AI verdict</h2></div><p>${rows.length ? "No verdict yet. The analysis runs when the session ends, when the attacker is blocked, or after a few commands." : "Waiting for the first attacker."}</p>`; return; }
-  $("verdict").innerHTML = `<div class="top"><h2>AI verdict</h2><span class="sev ${esc(a.severity)}">${esc(a.severity)}</span><span class="actor">${a.actor === "Unknown" ? "Bot or human: unknown" : esc(a.actor)}</span><span class="src">Text: ${a.source === "AI" ? "AI" : "Rules"}</span></div>
+  $("verdict").innerHTML = `<div class="top"><h2>AI verdict</h2><span class="sev ${esc(a.severity)}">${esc(a.severity)}</span><span class="actor">${a.actor === "Unknown" ? "Bot or human: unknown" : esc(a.actor)}</span><span class="src">Text: ${a.source === "AI" ? "AI" : "Rules"}</span><button id="bReport">Incident report</button></div>
     <div class="goal">${esc(clean(a.goal))}</div>${a.summary ? `<p>${esc(clean(a.summary))}</p>` : ""}
     <div class="tech">${a.techniques.map(t => `<span title="${esc(clean(t.evidence))}"><b>${esc(t.id)}</b> ${esc(t.name)}</span>`).join("")}</div>${a.defence ? `<p><b>Defence:</b> ${esc(clean(a.defence))}</p>` : ""}
     <ul>${a.reasons.map(r => `<li>${esc(clean(r))}</li>`).join("")}</ul>`;
@@ -181,9 +197,9 @@ function followNewest() { const s = [...sessions.values()].sort((a, b) => b.last
 // A new visitor does not take the screen away from an attacker who is logged in right now.
 function shouldFollow(ev) {
   if (!$("follow").checked || !ev.src_ip || focus?.ip === ev.src_ip) return false;
-  if (["honeytoken_used"].includes(ev.type) || (ev.type === "login_attempt" && ev.success)) return true;
   const busy = focus && [...sessions.values()].some(s => s.src_ip === focus.ip && s.success && isLive(s) && s.proto !== "http");
-  return ev.type === "session_start" && !busy;
+  if (ev.type === "honeytoken_used" || (ev.type === "login_attempt" && ev.success && ev.proto !== "http")) return true;
+  return !busy && (ev.type === "session_start" || (ev.type === "login_attempt" && ev.success));
 }
 
 // ------------------------------------------------------------------ drawer
@@ -242,7 +258,7 @@ function connect() {
     if (m.kind === "gpio") setGpio(m.gpio);
     else if (m.kind === "event") onEvent(m);
     else if (m.kind === "sensor") renderStatus(m);
-    else if (m.kind === "analysis") { for (const id of m.sessions) { const s = sessions.get(id); if (s) s.analysis = m.analysis; } renderStages(); renderList(); }
+    else if (m.kind === "analysis") { for (const id of m.sessions) { const s = sessions.get(id); if (s) s.analysis = m.analysis; } sayVerdict(m); renderStages(); renderList(); }
     else if (m.kind === "snapshot") {
       sessions.clear(); m.sessions.forEach(s => sessions.set(s.id, s));
       gpio = m.gpio; online = m.sensor.online; renderStatus(m); renderStats(m.stats);

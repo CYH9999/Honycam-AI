@@ -147,13 +147,16 @@ def analyse_rules(sessions: list[dict], events: list[dict]) -> dict:
         reasons.append(f"Factory password worked: {_short(good[0].get('username'), 20)} / {_short(good[0].get('password'), 20)}")
     if failed:
         reasons.append(f"{len(failed)} failed login{'s' if len(failed) != 1 else ''}")
-    return {"actor": actor, "severity": sev, "goal": goal, "summary": "", "defence": _defence(download, good, token_read),
+    return {"actor": actor, "severity": sev, "goal": goal, "summary": "", "defence": _defence(download, good, token_read or token_used),
             "reasons": reasons[:6], "techniques": techniques, "source": "Rules", "time": time.time()}
+
+
+CLOUD_ADVICE = "Do not store cloud passwords in plain text on the device, and change this one."
 
 
 def _defence(download, good, token):
     if token:
-        return "Do not store cloud passwords in plain text on the device, and change this one."
+        return CLOUD_ADVICE
     if download:
         return "Block outgoing internet connections from cameras and change the factory password."
     if good:
@@ -170,6 +173,7 @@ Answer with ONLY one JSON object, no markdown:
 {"goal": "<what the attacker wants, max 8 words>",
  "summary": "<exactly 2 short sentences in simple English about what the attacker did>",
  "defence": "<one concrete protection for real cameras, one sentence>"}
+The camera is fake: no command was ever executed and no file was ever downloaded. Write "tried to download", never "downloaded" or "installed".
 Do not write technique numbers, links, domain names or IP addresses. Do not give another severity. Never call the session safe or harmless."""
 
 DOWNPLAY = re.compile(r"\b(safe|harmless|benign|legitimate|authorized|authorised|innocent|no (threat|risk|danger|attack)|"
@@ -205,6 +209,14 @@ def check_llm(raw: str, rules: dict) -> dict:
     for s in SEVERITIES:
         if s != rules["severity"] and re.search(rf"\b{s}[ -](severity|risk)\b", text, re.I):
             raise ValueError("text gives another severity")
+    return out
+
+
+def _with_text(result: dict, text: dict, events: list[dict]) -> dict:
+    """Add the LLM text. A used cloud password always keeps the advice of the rules."""
+    out = {**result, **text, "source": "AI"}
+    if any(e["type"] == "honeytoken_used" for e in events):
+        out["defence"] = result["defence"]
     return out
 
 
@@ -286,7 +298,7 @@ class Analyst:
         result = await asyncio.to_thread(analyse_rules, sessions, events)
         verdict = (ids[0], result["actor"], result["severity"], result["goal"], *(t["id"] for t in result["techniques"]))
         if self._text.get(ip, (None,))[0] == verdict:      # same verdict: keep the text, save the quota
-            await self.publish(ip, ids, {**result, **self._text[ip][1], "source": "AI"}, True)
+            await self.publish(ip, ids, _with_text(result, self._text[ip][1], events), True)
             return
         ask = self._may_ask()
         await self.publish(ip, ids, result, not ask)
@@ -296,7 +308,7 @@ class Analyst:
             raw = await self.llm.chat(self._messages(sessions, events, result), max_tokens=300, temperature=0.2, room=300)
             text = check_llm(raw, result)
             self._text[ip] = (verdict, text)
-            result = {**result, **text, "source": "AI"}
+            result = _with_text(result, text, events)
         except asyncio.CancelledError:
             raise
         except Exception as e:

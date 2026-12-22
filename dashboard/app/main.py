@@ -2,6 +2,7 @@
 pushes them live to the browser (WebSocket) and sends Telegram alerts."""
 import asyncio
 import hmac
+import ipaddress
 import logging
 import os
 import secrets
@@ -14,6 +15,7 @@ from .analyst import SEVERITIES, Analyst, oled_text
 from .control import Control
 from .db import DB, DOWNLOAD_WORDS
 from .llm import LLM
+from .report import build_report
 from .telegram import Telegram, esc, fmt_time
 
 logging.basicConfig(level=logging.INFO, format="%(asctime)s [%(name)s] %(message)s")
@@ -50,7 +52,8 @@ class Hub:
         self.clients: set[web.WebSocketResponse] = set()
         self.tg = Telegram(os.environ.get("TELEGRAM_BOT_TOKEN", ""),
                            os.environ.get("TELEGRAM_CHAT_ID", ""),
-                           os.path.join(DATA, "telegram_chat_id"))
+                           os.path.join(DATA, "telegram_chat_id"),
+                           enabled=os.environ.get("TELEGRAM_ENABLED", "0") == "1")
         self.llm = LLM()
         self.ai_shell = AIShell(self.llm)
         self.control = Control()
@@ -132,7 +135,7 @@ class Hub:
         """New result of the analyst: store it, show it, put it on the device display."""
         self.db.save_analysis(sids, a)
         self.control.send("verdict", ip=ip, text=oled_text(a))
-        await self.broadcast({"kind": "analysis", "sessions": sids, "analysis": a})
+        await self.broadcast({"kind": "analysis", "ip": ip, "sessions": sids, "analysis": a})
         rank = SEVERITIES.index(a["severity"])
         old = self.reported.get(ip)
         # one Telegram message per visit; a second one only if the severity went up
@@ -274,6 +277,18 @@ async def access_limits(request: web.Request, handler):
     return await handler(request)
 
 
+async def h_report(request: web.Request):
+    """Incident report of one attacker: the visit that contains ?session=, or the last one."""
+    try:
+        ip = str(ipaddress.ip_address(request.match_info["ip"]))
+    except ValueError:
+        return web.json_response({"error": "not an IP address"}, status=400)
+    sessions = hub.db.visit(ip, sid=request.query.get("session"))
+    if not sessions:
+        return web.json_response({"error": "no recorded sessions"}, status=404)
+    return web.json_response(build_report(hub.db, ip, sessions))
+
+
 async def h_index(request):
     """The page, with a strict policy: only our own files may run, nothing from outside.
     Attacker text is escaped in the page; this is the second safety net."""
@@ -324,6 +339,7 @@ def make_app():
         web.get("/api/session/{sid}", h_session),
         web.get("/api/attacker/{ip}", h_attacker),
         web.get("/api/health", h_health),
+        web.get("/api/report/{ip}", h_report),
         web.get("/", h_index),
         web.static("/static", STATIC),
     ])

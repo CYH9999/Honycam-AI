@@ -25,5 +25,10 @@
   <div class="bar"><i></i></div>
   <table><tr><th>Date</th><th>Length</th><th>Size</th></tr><tr><td colspan="3">No recordings available yet</td></tr></table>
 </div></div>
+<script>
+setInterval(function () {
+  fetch("/keepalive", { method: "POST" }).then(function (r) { if (r.status === 410) location.replace("/cloud"); }).catch(function () {});
+}, 3000);
+</script>
 </body>
 </html>

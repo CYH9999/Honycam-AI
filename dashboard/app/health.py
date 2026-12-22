@@ -20,8 +20,10 @@ rows = [
     ("OK" if h["board"] and h["control"] else "FAIL", "Virtual board", "connected" if h["control"] else "not connected"),
     ("OK" if s["egress_blocked"] else "FAIL", "Honeypot internet", "blocked" if s["egress_blocked"] else "OPEN"),
     ("OK" if ai["state"] == "ok" else "WARN", "AI", AI[ai["state"]]),
-    ("OK" if tg["state"] == "ok" else "WARN", "Telegram", TG[tg["state"]] + (f", {tg['queued']} waiting" if tg["queued"] else "")),
 ]
+if tg["state"] != "disabled":              # optional feature, off by default
+    rows.append(("OK" if tg["state"] == "ok" else "WARN", "Telegram",
+                 TG[tg["state"]] + (f", {tg['queued']} waiting" if tg["queued"] else "")))
 for state, name, text in rows:
     print(f"  [{state:^4}] {name:<18} {text}")
 sys.exit(any(r[0] == "FAIL" for r in rows))

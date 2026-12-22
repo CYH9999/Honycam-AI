@@ -27,8 +27,10 @@ log = logging.getLogger("hardware")
 PIN_GREEN, PIN_AMBER, PIN_RED, PIN_BUZZER, PIN_BUTTON = 17, 27, 22, 24, 25
 
 LOGIN_BLINK = 1.2     # seconds the amber LED keeps blinking after a login attempt
-RED_HOLD = 4.0        # the red LED stays on this long after the last logged-in session
-                      # ends: a bot is in and out in under a second, too fast to see
+RED_HOLD = 4.0        # the red LED stays on at least this long after a login: a bot is in and
+                      # out in under a second. After that only an open SSH/Telnet shell keeps
+                      # it on. A web page that is simply left open does not.
+SHELLS = ("ssh", "telnet")
 VERDICT_SHOW = 30.0   # how long the last verdict stays on the display after the attack
 REFUSED_EVERY = 1.0   # at most one "connection_refused" event per second and IP
 
@@ -83,6 +85,7 @@ _red_until = 0.0
 _blink_until = 0.0
 _alert: tuple[list[str], float] | None = None  # temporary display message
 _last_blocked = ""
+_shown_target: str | None = None               # session id of the target last sent to the dashboard
 _block_hooks: list[Callable[[str], int]] = []  # extra clean-up per service (web cookies)
 
 
@@ -102,10 +105,14 @@ def state() -> dict:
     target = _target()
     return {"pins": {str(k): v for k, v in _levels.items()}, "display": list(oled.lines),
             "blocked": sorted(_blocked), "target": target["ip"] if target else None,
-            "target_proto": target["proto"] if target else None}
+            "target_proto": target["proto"] if target else None,
+            "target_mobile": bool(target and target["mobile"])}
 
 
 def _publish():
+    global _shown_target
+    target = _target()
+    _shown_target = target["sid"] if target else None
     emit("gpio", state=state())
 
 
@@ -146,12 +153,14 @@ def _refresh():
         amber.on()
     else:
         amber.off()
-    if any(s["logged_in"] for s in _open.values()) or now < _red_until:
+    if any(_in_shell(s) for s in _open.values()) or now < _red_until:
         red.on()
     else:
         red.off()
-    if oled.show(*_screen(now)):
-        _publish()
+    target = _target()
+    changed = oled.show(*_screen(now))
+    if changed or (target["sid"] if target else None) != _shown_target:
+        _publish()                              # button text, display and block share one target
 
 
 def _later(seconds: float):
@@ -165,6 +174,8 @@ def _screen(now: float) -> list[str]:
     if s:
         verdict = _verdicts.get(s["ip"], ("", 0))[0]
         proto = s["proto"].upper()
+        if s["logged_in"] and proto == "HTTP":
+            return ["WEB LOGIN", s["ip"], "", verdict]
         if s["logged_in"]:
             return ["ATTACKER LOGGED IN", s["ip"], f"{proto}  COMMANDS: {s['commands']}", verdict]
         if s["attempts"]:
@@ -192,24 +203,30 @@ def _beep(n: int):
 
 
 # ------------------------------------------------------------------ session hooks
+def _in_shell(s: dict) -> bool:
+    return s["logged_in"] and s["proto"] in SHELLS
+
+
 def _target() -> dict | None:
-    """The most recent active attacker."""
-    return max(_open.values(), key=lambda s: s["last"], default=None)
+    """The attacker the button blocks: a logged-in SSH/Telnet session first,
+    then the most recent activity. An open web page never hides a shell."""
+    return max(_open.values(), key=lambda s: (_in_shell(s), s["last"]), default=None)
 
 
-def on_connect(sid: str, ip: str, proto: str, kick: Callable[[], None] | None = None):
+def on_connect(sid: str, ip: str, proto: str, kick: Callable[[], None] | None = None, mobile: bool = False):
     _open[sid] = {"sid": sid, "ip": ip, "proto": proto, "last": time.time(), "logged_in": False,
-                  "commands": 0, "attempts": 0, "kick": kick}
+                  "commands": 0, "attempts": 0, "kick": kick, "mobile": mobile}
     _refresh()
 
 
 def on_activity(sid: str):
     if sid in _open:
         _open[sid]["last"] = time.time()
+        _refresh()
 
 
 def on_login(sid: str, ok: bool):
-    global _blink_until
+    global _blink_until, _red_until
     s = _open.get(sid)
     if not s:
         return
@@ -220,6 +237,8 @@ def on_login(sid: str, ok: bool):
     _later(LOGIN_BLINK)
     if ok:
         s["logged_in"] = True
+        _red_until = time.time() + RED_HOLD
+        _later(RED_HOLD)
         _beep(2)
     else:
         s["attempts"] += 1
@@ -239,6 +258,8 @@ def on_command(sid: str, download: bool = False):
 
 def on_token_used(sid: str, ip: str):
     """Somebody logged in with the planted cloud password."""
+    global _red_until
+    _red_until = time.time() + 10
     if sid in _open:
         _open[sid].update(last=time.time(), logged_in=True)
     _beep(6)
@@ -246,11 +267,7 @@ def on_token_used(sid: str, ip: str):
 
 
 def on_end(sid: str):
-    global _red_until
-    s = _open.pop(sid, None)
-    if s and s["logged_in"] and s["ip"] not in _blocked:
-        _red_until = time.time() + RED_HOLD
-        _later(RED_HOLD)
+    _open.pop(sid, None)
     _refresh()
 
 
@@ -274,7 +291,7 @@ def on_block(hook: Callable[[str], int]):
 
 
 def block_current():
-    """Block the most recent active attacker on all three services."""
+    """Block the current target on all three services."""
     global _last_blocked, _red_until, _blink_until
     s = _target()
     if not s:

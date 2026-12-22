@@ -1,4 +1,4 @@
-"""Telegram alerts.
+"""Telegram alerts. Optional and OFF by default: set TELEGRAM_ENABLED=1 to use them.
 
 Setup is automatic: put TELEGRAM_BOT_TOKEN in .env, start the stack, then send any
 message to your bot. The first chat that writes to it is saved as the alert chat.
@@ -16,8 +16,9 @@ API = "https://api.telegram.org/bot{token}/{method}"
 
 
 class Telegram:
-    def __init__(self, token: str, chat_id: str, chat_file: str):
-        self.token = (token or "").strip()
+    def __init__(self, token: str, chat_id: str, chat_file: str, enabled: bool = False):
+        self.enabled = enabled
+        self.token = (token or "").strip() if enabled else ""
         self.chat_file = chat_file
         self.chat_id = (chat_id or "").strip() or self._load_chat()
         self.queue: "asyncio.Queue[str]" = asyncio.Queue(maxsize=500)
@@ -29,7 +30,9 @@ class Telegram:
 
     # status shown on the dashboard
     def status(self) -> dict:
-        if not self.token:
+        if not self.enabled:
+            state = "disabled"
+        elif not self.token:
             state = "not_configured"
         elif self.offline:
             state = "offline"          # api.telegram.org unreachable (e.g. VPN off)
@@ -68,7 +71,8 @@ class Telegram:
 
     async def run(self):
         if not self.token:
-            log.info("TELEGRAM_BOT_TOKEN not set: Telegram alerts disabled")
+            if self.enabled:
+                log.info("TELEGRAM_BOT_TOKEN not set: no Telegram alerts")
             return
         async with aiohttp.ClientSession(timeout=aiohttp.ClientTimeout(total=40)) as http:
             # 1) find the chat id (first person who messages the bot)

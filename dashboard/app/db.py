@@ -84,21 +84,33 @@ class DB:
         d["analysis"] = json.loads(d["analysis"]) if d.get("analysis") else None
         return d
 
-    def visit(self, ip: str, gap=600) -> list[dict]:
-        """The current visit of one attacker: its connections without a long pause, oldest first."""
+    def visit(self, ip: str, gap=600, sid: str | None = None) -> list[dict]:
+        """One visit of an attacker: its connections without a long pause, oldest first.
+        The last visit, or the one that contains the session sid."""
         out, empty, start = [], 0, None
         for r in self.c.execute("SELECT s.*, EXISTS(SELECT 1 FROM events e WHERE e.session=s.id AND "
                                 "e.type LIKE 'honeytoken%') AS token FROM sessions s WHERE src_ip=? "
                                 "ORDER BY last DESC LIMIT 5000", (ip,)):
             if start is not None and start - r["last"] > gap:
-                break
+                if not sid or any(s["id"] == sid for s in out):
+                    break
+                out, empty = [], 0         # not this visit: look at the one before it
             start = r["started"]
             if not (r["commands"] or r["login_attempts"] or r["token"]):
                 empty += 1
-                if empty > 50:             # many empty connections must not push out the evidence
+                if empty > 50 and r["id"] != sid:             # many empty connections must not push out the evidence
                     continue
             out.append(self._row(r))
         return sorted(out, key=lambda s: s["started"])
+
+    def ip_events(self, ip: str, start: float, end: float) -> list[dict]:
+        rows = self.c.execute("SELECT data FROM events WHERE src_ip=? AND ts BETWEEN ? AND ? ORDER BY id LIMIT 20000",
+                              (ip, start, end)).fetchall()
+        return [json.loads(r["data"]) for r in rows]
+
+    def after(self, etype: str, ts: float) -> list[dict]:
+        rows = self.c.execute("SELECT data FROM events WHERE type=? AND ts>=? ORDER BY id LIMIT 500", (etype, ts)).fetchall()
+        return [json.loads(r["data"]) for r in rows]
 
     def events_of(self, sids: list[str]) -> list[dict]:
         rows = self.c.execute(f"SELECT data FROM events WHERE session IN ({','.join('?' * len(sids))}) ORDER BY id",

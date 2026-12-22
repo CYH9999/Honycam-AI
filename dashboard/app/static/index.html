@@ -15,7 +15,7 @@
   <h1>HoneyCam <span>AI</span></h1>
   <span id="pSensor" class="pill">sensor: …</span>
   <span id="pEgress" class="pill">egress: …</span>
-  <span id="pTg" class="pill">telegram: …</span>
+  <span id="pTg" class="pill" hidden>telegram: …</span>
   <span id="pAi" class="pill">ai: …</span>
   <span id="pWs" class="pill">dashboard: connecting</span>
   <span class="spacer"></span>
@@ -75,9 +75,13 @@
 
 <dialog id="confirm">
   <h2>Reset demo?</h2>
-  <p>This deletes all recorded sessions and events and unblocks every address. The Telegram chat and the keys stay.</p>
+  <p>This deletes all recorded sessions and events and unblocks every address. Settings and keys stay.</p>
   <form method="dialog"><button value="no">Cancel</button><button value="yes" class="danger">Reset demo</button></form>
 </dialog>
+<div id="report" role="dialog" aria-modal="true" aria-label="Incident report" hidden>
+  <div class="r-bar"><button id="rPrint">Print / Save PDF</button><button id="rClose">Close</button></div>
+  <article id="sheet"></article>
+</div>
 <script type="module" src="/static/app.js"></script>
 </body>
 </html>
