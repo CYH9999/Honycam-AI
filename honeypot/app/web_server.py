@@ -95,10 +95,16 @@ async def log_everything(request: web.Request, handler):
         if s:
             s["alive"] = time.time()
         return web.Response(status=204 if s else 410, headers={"Server": "Boa/0.94.14rc21"})
-    # read the body first: a slow request must not outlive its own web session
+    # Read every body first (aiohttp keeps it and stops at 1 MiB): a slow request must not
+    # outlive its own web session, and must not finish a login after the block.
     body = ""
-    if not hardware.is_blocked(ip) and request.can_read_body and request.content_length and request.content_length < 65536:
-        body = (await request.read()).decode("utf-8", "replace")
+    if not hardware.is_blocked(ip) and request.can_read_body:
+        try:
+            body = (await asyncio.wait_for(request.read(), 10))[:65536].decode("utf-8", "replace")
+        except (asyncio.TimeoutError, web.HTTPRequestEntityTooLarge):
+            if request.transport:
+                request.transport.abort()
+            return web.Response(status=400)
     if hardware.is_blocked(ip):
         hardware.refused(ip, "http")
         if request.transport:

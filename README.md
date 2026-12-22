@@ -11,7 +11,7 @@ with a live 3D dashboard and an AI analyst. University IoT Security project.
 3. Double click `demo.cmd` and choose `1`, or run `docker compose up -d` and open http://127.0.0.1:5000.
 
 After the first build it starts without internet. Then the AI Shell uses static replies, the verdict text
-comes from the rules, and Telegram alerts wait until the connection is back.
+comes from the rules. Telegram alerts are an optional feature, off by default (`TELEGRAM_ENABLED=1` in `.env`).
 
 ## What you see
 | Part | Real source |
@@ -25,10 +25,18 @@ comes from the rules, and Telegram alerts wait until the connection is back.
 |---|---|---|
 | Green LED | GPIO17 (pin 11) | honeypot online |
 | Amber LED | GPIO27 (pin 13) | someone is connected, blinks during login attempts |
-| Red LED | GPIO22 (pin 15) | attacker logged in |
+| Red LED | GPIO22 (pin 15) | attacker logged in over SSH or Telnet (a web login lights it for 4 s) |
 | Buzzer | GPIO24 (pin 18) | login, download attempt, stolen key used |
-| Block button | GPIO25 (pin 22) | blocks the most recent active attacker |
+| Block button | GPIO25 (pin 22) | blocks a logged-in SSH/Telnet attacker first, then the most recent one |
 | OLED (simulated) | GPIO2, GPIO3 (pins 3, 5) | status, attacker IP, verdict |
+
+Also on the page:
+- `Enable sound`: beeps and short spoken alerts, with an English voice installed on the computer (works offline).
+- `Incident report` on the verdict card: a printable A4 report from the stored events. Its firewall rule is only
+  a suggestion, it is never applied.
+- A mobile browser is shown as a phone with a wireless link, every other attacker as a laptop with a cable.
+
+A web session ends 8 seconds after its last sign of life. The open pages `/live` and `/cloud` send a keep-alive every 3 seconds.
 
 ## Attack it
 - `docker compose run --rm bot`: botnet-style attack from 172.31.0.50
@@ -57,4 +65,4 @@ comes from the rules, and Telegram alerts wait until the connection is back.
 - `honeypot/app/hardware.py` pins, display, block · `control.py` commands from the dashboard
 - `dashboard/app/analyst.py` rules and LLM check · `dashboard/app/static/scene.js` 3D board
 - `dashboard/app/static/vendor/` Three.js 0.188.0 (MIT), stored locally so the page needs no internet
-- Useful: `docker compose logs -f honeypot` · `docker compose down` · `docker compose down -v` (wipes all data and the Telegram link)
+- Useful: `docker compose logs -f honeypot` · `docker compose down` · `docker compose down -v` (wipes all data)

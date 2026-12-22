@@ -109,7 +109,7 @@ class DB:
         """Events for the report. Block and honeytoken events have their own query,
         so a flood of other events cannot push them out."""
         rows = []
-        for types, limit in ((("ip_blocked", "honeytoken_read", "honeytoken_used"), 500),
+        for types, limit in ((("ip_blocked",), 500), (("honeytoken_read", "honeytoken_used"), 500),
                              (("session_start", "login_attempt", "command", "connection_refused"), 20000)):
             rows += self.c.execute(f"SELECT id, data FROM events WHERE src_ip=? AND ts BETWEEN ? AND ? AND type IN "
                                    f"({','.join('?' * len(types))}) ORDER BY id LIMIT ?",
