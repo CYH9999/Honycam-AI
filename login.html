@@ -1,0 +1,38 @@
+<!DOCTYPE html>
+<html>
+<head>
+<meta charset="utf-8">
+<title>Network Camera - Login</title>
+<style>
+  body { margin:0; background:#e9ecef; font:13px Tahoma, Verdana, Arial, sans-serif; color:#333; }
+  .top { background:#2f3b4c; color:#fff; padding:10px 18px; font-size:15px; letter-spacing:.5px; }
+  .top b { color:#9fc2e6; }
+  .box { width:360px; margin:90px auto; background:#fff; border:1px solid #c7ccd3; box-shadow:0 1px 3px rgba(0,0,0,.12); }
+  .box h2 { margin:0; padding:12px 16px; font-size:14px; font-weight:normal; background:#f4f5f7; border-bottom:1px solid #dde1e6; }
+  form { padding:18px 22px 22px; }
+  label { display:block; margin:10px 0 4px; color:#555; }
+  input[type=text], input[type=password], select { width:100%; box-sizing:border-box; padding:6px 7px; border:1px solid #b8bec6; font:13px Tahoma, Arial; }
+  .row { display:flex; justify-content:space-between; align-items:center; margin-top:16px; }
+  button { background:#3d6fa8; color:#fff; border:1px solid #2f5d91; padding:6px 22px; font:13px Tahoma, Arial; cursor:pointer; }
+  .err { color:#b3261e; margin-top:12px; min-height:16px; }
+  .foot { text-align:center; color:#8a929c; font-size:11px; margin-top:-70px; }
+</style>
+</head>
+<body>
+<div class="top"><b>VisionGate</b> &nbsp;Network Camera</div>
+<div class="box">
+  <h2>User Login</h2>
+  <form method="post" action="/login">
+    <label>User Name</label>
+    <input type="text" name="username" autocomplete="off">
+    <label>Password</label>
+    <input type="password" name="password">
+    <label>Stream</label>
+    <select name="stream"><option>Main Stream</option><option>Sub Stream</option></select>
+    <div class="row"><span>Language: English</span><button type="submit">Login</button></div>
+    <div class="err">{{ERROR}}</div>
+  </form>
+</div>
+<div class="foot">IPC-H200 &middot; Web V3.2.1 &middot; Plugin required for IE</div>
+</body>
+</html>

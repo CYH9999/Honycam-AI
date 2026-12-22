@@ -1,0 +1,85 @@
+# HoneyCam AI - local lab
+#   docker compose up -d --build      start
+#   docker compose logs -f            watch logs
+#   docker compose down               stop
+name: honeycam
+
+services:
+  honeypot:
+    build: ./honeypot
+    container_name: honeycam-honeypot
+    hostname: VG-H200
+    restart: unless-stopped
+    # no env_file here on purpose: the honeypot never holds API keys or tokens
+    environment:
+      COLLECTOR_URL: http://dashboard:5000/ingest
+      ALLOW_NET: 172.30.0.0/24          # the only place the honeypot may send traffic
+    ports:
+      - "2222:2222"     # SSH
+      - "2323:2323"     # Telnet
+      - "8080:8080"     # camera web page
+    volumes:
+      - honeypot-data:/data
+      - keys:/keys:ro
+    networks:
+      honeynet:
+        ipv4_address: 172.30.0.10
+      attacknet:
+        ipv4_address: 172.31.0.10
+        aliases: [camera]
+    # isolation
+    read_only: true
+    tmpfs: [/tmp]
+    cap_drop: [ALL]
+    cap_add: [NET_ADMIN, NET_RAW, SETUID, SETGID, CHOWN]   # used only by entrypoint.sh, then dropped
+    security_opt: [no-new-privileges:true]
+    mem_limit: 256m
+    cpus: 0.5
+    pids_limit: 100
+    depends_on: [dashboard]
+
+  dashboard:
+    build: ./dashboard
+    container_name: honeycam-dashboard
+    restart: unless-stopped
+    env_file: .env
+    ports:
+      - "127.0.0.1:5000:5000"   # dashboard: only reachable from this laptop
+    volumes:
+      - dashboard-data:/data
+      - keys:/keys
+    networks:
+      honeynet:
+        ipv4_address: 172.30.0.2
+
+  # ---- lab attackers (start only when asked) -------------------------------
+  #   docker compose run --rm bot        botnet-style automatic attack
+  #   docker compose run --rm attacker   a shell with ssh / telnet / nmap / curl
+  bot:
+    build: ./attacker
+    profiles: [attack]
+    command: ["python", "bot.py", "camera"]
+    networks: [attacknet]
+
+  attacker:
+    build: ./attacker
+    profiles: [attack]
+    stdin_open: true
+    tty: true
+    networks: [attacknet]
+
+networks:
+  honeynet:          # honeypot <-> dashboard (internal side)
+    ipam:
+      config:
+        - subnet: 172.30.0.0/24
+  attacknet:         # attackers <-> honeypot only: no dashboard, no internet
+    internal: true
+    ipam:
+      config:
+        - subnet: 172.31.0.0/24
+
+volumes:
+  honeypot-data:
+  dashboard-data:
+  keys:

@@ -1,0 +1,116 @@
+"""SQLite storage for events and sessions. Every number on the dashboard comes from here."""
+import json
+import sqlite3
+import time
+
+SCHEMA = """
+CREATE TABLE IF NOT EXISTS events (
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  ts REAL, type TEXT, session TEXT, src_ip TEXT, proto TEXT, data TEXT
+);
+CREATE INDEX IF NOT EXISTS ev_session ON events(session);
+CREATE INDEX IF NOT EXISTS ev_type ON events(type);
+CREATE TABLE IF NOT EXISTS sessions (
+  id TEXT PRIMARY KEY, proto TEXT, src_ip TEXT, src_port INTEGER, client TEXT,
+  started REAL, last REAL, ended REAL, end_reason TEXT,
+  username TEXT, password TEXT, success INTEGER DEFAULT 0,
+  login_attempts INTEGER DEFAULT 0, commands INTEGER DEFAULT 0, downloads INTEGER DEFAULT 0
+);
+"""
+
+DOWNLOAD_WORDS = ("wget ", "curl ", "tftp ", "ftpget ")
+
+
+class DB:
+    def __init__(self, path: str):
+        self.c = sqlite3.connect(path)
+        self.c.row_factory = sqlite3.Row
+        self.c.executescript(SCHEMA)
+        self.c.commit()
+
+    def add_event(self, ev: dict) -> dict | None:
+        """Store one event, update its session row. Returns the session row (or None)."""
+        t = ev.get("type")
+        sid = ev.get("session")
+        self.c.execute(
+            "INSERT INTO events(ts,type,session,src_ip,proto,data) VALUES(?,?,?,?,?,?)",
+            (ev.get("ts", time.time()), t, sid, ev.get("src_ip"), ev.get("proto"),
+             json.dumps(ev, ensure_ascii=False)))
+        if sid:
+            ts = ev.get("ts", time.time())
+            if t == "session_start":
+                self.c.execute(
+                    "INSERT OR IGNORE INTO sessions(id,proto,src_ip,src_port,client,started,last) "
+                    "VALUES(?,?,?,?,?,?,?)",
+                    (sid, ev.get("proto"), ev.get("src_ip"), ev.get("src_port"), ev.get("client", ""), ts, ts))
+            else:
+                self.c.execute("UPDATE sessions SET last=? WHERE id=?", (ts, sid))
+            if t == "login_attempt":
+                self.c.execute("UPDATE sessions SET login_attempts=login_attempts+1, "
+                               "client=CASE WHEN client='' THEN ? ELSE client END WHERE id=?",
+                               (ev.get("client", ""), sid))
+                if ev.get("success"):
+                    self.c.execute("UPDATE sessions SET success=1, username=?, password=? WHERE id=?",
+                                   (ev.get("username"), ev.get("password"), sid))
+                else:
+                    self.c.execute("UPDATE sessions SET username=COALESCE(username, ?), "
+                                   "password=CASE WHEN success=0 THEN ? ELSE password END WHERE id=?",
+                                   (ev.get("username"), ev.get("password"), sid))
+            elif t == "command":
+                cmd = ev.get("command", "")
+                dl = 1 if any(w in cmd + " " for w in DOWNLOAD_WORDS) else 0
+                self.c.execute("UPDATE sessions SET commands=commands+1, downloads=downloads+? WHERE id=?",
+                               (dl, sid))
+            elif t == "session_end":
+                self.c.execute("UPDATE sessions SET ended=?, end_reason=? WHERE id=?",
+                               (ts, ev.get("reason"), sid))
+        self.c.commit()
+        return self.session(sid) if sid else None
+
+    def session(self, sid: str) -> dict | None:
+        r = self.c.execute("SELECT * FROM sessions WHERE id=?", (sid,)).fetchone()
+        return dict(r) if r else None
+
+    def sessions(self, limit=150) -> list[dict]:
+        rows = self.c.execute("SELECT * FROM sessions ORDER BY last DESC LIMIT ?", (limit,)).fetchall()
+        return [dict(r) for r in rows]
+
+    def session_events(self, sid: str) -> list[dict]:
+        rows = self.c.execute("SELECT data FROM events WHERE session=? ORDER BY id", (sid,)).fetchall()
+        return [json.loads(r["data"]) for r in rows]
+
+    def recent_events(self, limit=150) -> list[dict]:
+        rows = self.c.execute(
+            "SELECT data FROM events WHERE type NOT IN ('heartbeat') ORDER BY id DESC LIMIT ?",
+            (limit,)).fetchall()
+        return [json.loads(r["data"]) for r in reversed(rows)]
+
+    def last_of(self, etype: str) -> dict | None:
+        r = self.c.execute("SELECT data FROM events WHERE type=? ORDER BY id DESC LIMIT 1", (etype,)).fetchone()
+        return json.loads(r["data"]) if r else None
+
+    def last_ts(self) -> float:
+        r = self.c.execute("SELECT MAX(ts) FROM events").fetchone()
+        return r[0] or 0.0
+
+    def stats(self) -> dict:
+        q = lambda sql: self.c.execute(sql).fetchone()[0] or 0
+        return {
+            "sessions": q("SELECT COUNT(*) FROM sessions"),
+            "unique_ips": q("SELECT COUNT(DISTINCT src_ip) FROM sessions"),
+            "login_attempts": q("SELECT COUNT(*) FROM events WHERE type='login_attempt'"),
+            "successful_logins": q("SELECT COUNT(*) FROM events WHERE type='login_attempt' "
+                                   "AND json_extract(data,'$.success')=1"),
+            "commands": q("SELECT COUNT(*) FROM events WHERE type='command'"),
+            "downloads": q("SELECT COALESCE(SUM(downloads),0) FROM sessions"),
+            "http_requests": q("SELECT COUNT(*) FROM events WHERE type='http_request'"),
+        }
+
+    def seen_ip_since(self, ip: str, since: float, exclude_sid: str) -> bool:
+        r = self.c.execute("SELECT 1 FROM sessions WHERE src_ip=? AND last>=? AND id!=? LIMIT 1",
+                           (ip, since, exclude_sid)).fetchone()
+        return r is not None
+
+    def failed_attempts_ip(self, ip: str, since: float) -> int:
+        return self.c.execute("SELECT COUNT(*) FROM events WHERE type='login_attempt' AND src_ip=? AND ts>=? "
+                              "AND json_extract(data,'$.success')=0", (ip, since)).fetchone()[0]

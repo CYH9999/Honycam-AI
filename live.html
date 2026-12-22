@@ -1,0 +1,45 @@
+<!DOCTYPE html>
+<html>
+<head>
+<meta charset="utf-8">
+<title>Network Camera - Live View</title>
+<style>
+  body { margin:0; background:#e9ecef; font:13px Tahoma, Verdana, Arial, sans-serif; color:#333; }
+  .top { background:#2f3b4c; color:#fff; padding:10px 18px; display:flex; justify-content:space-between; }
+  .top b { color:#9fc2e6; }
+  .top a { color:#cfd8e3; text-decoration:none; margin-left:14px; }
+  .wrap { display:flex; gap:14px; padding:14px; }
+  .side { width:210px; background:#fff; border:1px solid #c7ccd3; }
+  .side div { padding:9px 12px; border-bottom:1px solid #eef0f2; }
+  .side a { color:#2f5d91; text-decoration:none; }
+  .main { flex:1; background:#fff; border:1px solid #c7ccd3; padding:12px; }
+  .video { background:#111; height:420px; display:flex; align-items:center; justify-content:center; color:#888; font-size:15px; }
+  table { border-collapse:collapse; margin-top:12px; }
+  td { padding:4px 14px 4px 0; }
+  td:first-child { color:#777; }
+</style>
+</head>
+<body>
+<div class="top"><span><b>VisionGate</b> &nbsp;Network Camera</span>
+  <span><a href="/live">Live View</a><a href="/config/system">Configuration</a><a href="/logout">Logout</a></span></div>
+<div class="wrap">
+  <div class="side">
+    <div><a href="/config/system">System Information</a></div>
+    <div><a href="/config/network">Network</a></div>
+    <div><a href="/config/users">User Management</a></div>
+    <div><a href="/config/stream">Video / RTSP</a></div>
+    <div><a href="/config/upgrade">Firmware Upgrade</a></div>
+    <div><a href="/config/backup">Backup &amp; Restore</a></div>
+  </div>
+  <div class="main">
+    <div class="video">No Video Signal &mdash; channel 1</div>
+    <table>
+      <tr><td>Device Model</td><td>{{MODEL}}</td></tr>
+      <tr><td>Firmware</td><td>{{FIRMWARE}}</td></tr>
+      <tr><td>MAC Address</td><td>{{MAC}}</td></tr>
+      <tr><td>Device Name</td><td>{{HOST}}</td></tr>
+    </table>
+  </div>
+</div>
+</body>
+</html>
