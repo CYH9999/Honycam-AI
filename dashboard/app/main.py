@@ -174,8 +174,8 @@ class Hub:
                 await self.set_gpio(ev.get("gpio"))
                 await self.broadcast({"kind": "sensor", "sensor": self.sensor_info()})
                 continue
-            if ev["type"] == "honeytoken_used":       # who stole it? the last one who read the file
-                ev["read_by"] = (self.db.last_of("honeytoken_read") or {}).get("src_ip")
+            if ev["type"] == "honeytoken_used":       # who stole it?
+                ev["read_by"] = self.db.token_readers()
             sess = self.db.add_event(ev)
             alarm = self.alerts_for(ev, sess)
             if ev["type"] == "sensor_status":

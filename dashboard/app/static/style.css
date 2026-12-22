@@ -61,7 +61,7 @@ main { display:grid; grid-template-columns:minmax(0,3fr) minmax(0,2fr); min-heig
 .eng.ai { color:#101316; background:var(--blue); } .eng.fb { color:var(--muted); border:1px solid var(--line); }
 .empty { color:var(--muted); padding:20px 14px; font-size:13px; font-family:"Segoe UI", sans-serif; }
 
-.verdict { border-top:1px solid var(--line); background:var(--panel); padding:11px 14px 12px; height:236px; overflow:auto; }
+.verdict { border-top:1px solid var(--line); background:var(--panel); padding:11px 14px 12px; height:262px; overflow:auto; }
 .verdict .top { display:flex; align-items:center; gap:8px; margin-bottom:7px; }
 .verdict .top .src { margin-left:auto; color:var(--muted); font-size:12px; }
 .sev { font-weight:700; font-size:13px; padding:2px 10px; border-radius:4px; color:#101316; background:#8d979f; }

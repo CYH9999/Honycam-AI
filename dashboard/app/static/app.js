@@ -34,9 +34,9 @@ function tip(part, x = 0, y = 0) {
 function showBoard() {
   $("offline").hidden = online || !gpio;
   view?.setState(online ? gpio : null);
-  const ip = gpio?.target, live = ip && [...sessions.values()].filter(s => s.src_ip === ip).sort((a, b) => b.last - a.last)[0];
+  const ip = gpio?.target, shows = gpio?.display?.[0] === "BLOCKED" ? gpio.display[1] : null;   // the block is on the device display now
   const blocked = focus && gpio?.blocked?.includes(focus.ip);
-  view?.setAttacker(!online ? null : ip ? { ip, proto: live?.proto || "" } : blocked ? { ip: focus.ip, blocked: true, proto: "" } : null);
+  view?.setAttacker(!online ? null : shows ? { ip: shows, blocked: true, proto: "" } : ip ? { ip, proto: gpio.target_proto || "" } : blocked ? { ip: focus.ip, blocked: true, proto: "" } : null);
   $("bBlock").textContent = ip ? `Block attacker ${ip}` : "Block attacker";
   renderStages();
 }
@@ -99,11 +99,11 @@ function renderStatus(m) {
     if (s.egress_blocked === true) pill("pEgress", "ok", "egress: blocked ✓"); else if (s.egress_blocked === false) pill("pEgress", "bad", "egress: OPEN");
   }
   if (t) {
-    const x = { ok: ["ok", "telegram: on"], not_configured: ["warn", "telegram: no token"], waiting_for_chat: ["warn", "telegram: message your bot"], error: ["bad", "telegram: error"], offline: ["warn", "telegram: offline"] }[t.state];
+    const x = { ok: ["ok", "telegram: on"], not_configured: ["warn", "telegram: no token"], waiting_for_chat: ["warn", "telegram: message your bot"], checking: ["warn", "telegram: checking"], error: ["bad", "telegram: error"], offline: ["warn", "telegram: offline"] }[t.state];
     pill("pTg", x[0], x[1] + (t.queued ? ` · ${t.queued} waiting` : ""), t.error);
   }
   if (a) {
-    const x = { ok: ["ok", "ai: on"], no_key: ["warn", "ai: no key"], off: ["warn", "ai: off"], error: ["bad", "ai: error, static replies"] }[a.state];
+    const x = { ok: ["ok", "ai: on"], no_key: ["warn", "ai: no key"], off: ["warn", "ai: off"], error: a.error.includes("429") ? ["warn", "ai: busy, static replies"] : ["bad", "ai: error, static replies"] }[a.state];
     pill("pAi", x[0], x[1], a.error || a.model);
   }
 }
@@ -136,8 +136,8 @@ function renderVerdict(a, rows) {
   if (!a) { $("verdict").innerHTML = `<div class="top"><h2>AI verdict</h2></div><p>${rows.length ? "No verdict yet. The analysis runs when the session ends, when the attacker is blocked, or after a few commands." : "Waiting for the first attacker."}</p>`; return; }
   $("verdict").innerHTML = `<div class="top"><h2>AI verdict</h2><span class="sev ${esc(a.severity)}">${esc(a.severity)}</span><span class="actor">${a.actor === "Unknown" ? "Bot or human: unknown" : esc(a.actor)}</span><span class="src">Text: ${a.source === "AI" ? "AI" : "Rules"}</span></div>
     <div class="goal">${esc(clean(a.goal))}</div>${a.summary ? `<p>${esc(clean(a.summary))}</p>` : ""}
-    <div class="tech">${a.techniques.map(t => `<span title="${esc(clean(t.evidence))}"><b>${esc(t.id)}</b> ${esc(t.name)}</span>`).join("")}</div>
-    <ul>${a.reasons.map(r => `<li>${esc(clean(r))}</li>`).join("")}</ul>${a.defence ? `<p><b>Defence:</b> ${esc(clean(a.defence))}</p>` : ""}`;
+    <div class="tech">${a.techniques.map(t => `<span title="${esc(clean(t.evidence))}"><b>${esc(t.id)}</b> ${esc(t.name)}</span>`).join("")}</div>${a.defence ? `<p><b>Defence:</b> ${esc(clean(a.defence))}</p>` : ""}
+    <ul>${a.reasons.map(r => `<li>${esc(clean(r))}</li>`).join("")}</ul>`;
   $("verdict").scrollTop = 0;
 }
 

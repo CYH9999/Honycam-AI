@@ -11,6 +11,7 @@ Set LLM_ENABLED=0 to switch all AI off (the honeypot then uses its static replie
 import asyncio
 import logging
 import os
+import re
 import time
 
 import aiohttp
@@ -49,12 +50,12 @@ class LLM:
         if not self.enabled:
             return
         try:
-            await self.chat([{"role": "user", "content": "Reply with: OK"}], max_tokens=5)
+            await self.chat([{"role": "user", "content": "Reply with: OK"}], max_tokens=5, room=200)
             log.info("LLM self-test OK (%s)", self.model)
         except Exception:
             log.warning("LLM self-test FAILED: %s", self.last_error)
 
-    async def chat(self, messages: list[dict], max_tokens=400, temperature=0.2) -> str:
+    async def chat(self, messages: list[dict], max_tokens=400, temperature=0.2, room=400) -> str:
         """One chat completion. Raises on any failure (callers fall back)."""
         if not self.enabled:
             raise RuntimeError("LLM disabled")
@@ -66,9 +67,10 @@ class LLM:
         body = {"model": self.model, "messages": messages,
                 "max_tokens": max_tokens, "temperature": temperature}
         if "gpt-oss" in self.model:
-            # reasoning model: think briefly (speed) and leave room for the answer
+            # reasoning model: think briefly (speed) and leave some room for it. Not more than needed:
+            # Groq counts the whole reservation against the free limit (8000 tokens per minute)
             body["reasoning_effort"] = "low"
-            body["max_tokens"] = max(max_tokens, 1200)
+            body["max_tokens"] = max_tokens + room
             if "groq.com" in self.base:
                 body["include_reasoning"] = False
         try:
@@ -90,7 +92,7 @@ class LLM:
             return text
         except Exception as e:
             self.failures += 1
-            self.last_error = (str(e) or e.__class__.__name__)[:200]
+            self.last_error = re.sub(r"`?org_\w+`?", "", str(e) or e.__class__.__name__)[:200]
             if isinstance(e, (aiohttp.ClientConnectionError, asyncio.TimeoutError)):
                 self._down_until = time.time() + 20
             log.warning("LLM call failed: %s", self.last_error)

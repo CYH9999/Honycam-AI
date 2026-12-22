@@ -87,16 +87,18 @@ class DB:
     def visit(self, ip: str, gap=600) -> list[dict]:
         """The current visit of one attacker: its connections without a long pause, oldest first."""
         out, empty, start = [], 0, None
-        for r in self.c.execute("SELECT * FROM sessions WHERE src_ip=? ORDER BY last DESC LIMIT 5000", (ip,)):
+        for r in self.c.execute("SELECT s.*, EXISTS(SELECT 1 FROM events e WHERE e.session=s.id AND "
+                                "e.type LIKE 'honeytoken%') AS token FROM sessions s WHERE src_ip=? "
+                                "ORDER BY last DESC LIMIT 5000", (ip,)):
             if start is not None and start - r["last"] > gap:
                 break
             start = r["started"]
-            if not (r["commands"] or r["login_attempts"]):
+            if not (r["commands"] or r["login_attempts"] or r["token"]):
                 empty += 1
                 if empty > 50:             # many empty connections must not push out the evidence
                     continue
             out.append(self._row(r))
-        return out[::-1]
+        return sorted(out, key=lambda s: s["started"])
 
     def events_of(self, sids: list[str]) -> list[dict]:
         rows = self.c.execute(f"SELECT data FROM events WHERE session IN ({','.join('?' * len(sids))}) ORDER BY id",
@@ -131,6 +133,12 @@ class DB:
     def last_of(self, etype: str) -> dict | None:
         r = self.c.execute("SELECT data FROM events WHERE type=? ORDER BY id DESC LIMIT 1", (etype,)).fetchone()
         return json.loads(r["data"]) if r else None
+
+    def token_readers(self) -> str:
+        """Who opened the planted password file? Newest first. Several readers = several suspects."""
+        rows = self.c.execute("SELECT src_ip FROM events WHERE type='honeytoken_read' GROUP BY src_ip "
+                              "ORDER BY MAX(id) DESC LIMIT 3").fetchall()
+        return " or ".join(r["src_ip"] for r in rows)
 
     def last_ts(self) -> float:
         r = self.c.execute("SELECT MAX(ts) FROM events").fetchone()

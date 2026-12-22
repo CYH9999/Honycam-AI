@@ -25,7 +25,7 @@ log = logging.getLogger("analyst")
 SETTLE = 2.5            # wait for more connections of the same attacker before analysing
 SETTLE_MAX = 15.0
 LIVE_COMMANDS, LIVE_QUIET = 3, 4.0
-LLM_PER_MINUTE = 6      # own budget: the AI Shell keeps its 20 per minute
+LLM_PER_MINUTE = 2      # small own budget: the free Groq limit is shared with the AI Shell
 BOT_THINK, HUMAN_THINK = 0.5, 1.0
 
 SEVERITIES = ["Low", "Medium", "High", "Critical"]
@@ -62,7 +62,7 @@ def analyse_rules(sessions: list[dict], events: list[dict]) -> dict:
     token_used = [e for e in events if e["type"] == "honeytoken_used"]
 
     def first(rx):
-        return next((e for e in cmds if rx.search(e.get("command", "")[:1000])), None)
+        return next((e for e in cmds if rx.search(e.get("command", ""))), None)
 
     mirai, download = first(MIRAI), first(DOWNLOAD)
     shadow, conf, sysinfo, scan = first(PASSWD), first(CONFIG), first(SYSINFO), first(SCAN)
@@ -176,7 +176,7 @@ DOWNPLAY = re.compile(r"\b(safe|harmless|benign|legitimate|authorized|authorised
                       r"not (malicious|an attack|a threat|dangerous)|false (alarm|positive))\b", re.I)
 
 
-LINK = re.compile(r"://|\bwww\.|\b\d{1,3}(\.\d{1,3}){3}\b|@\w|\b[\w-]+\.(com|net|org|io|ru|cn|info|xyz|me|example)\b", re.I)
+LINK = re.compile(r"://|\bwww\.|\b\d{1,3}(\.\d{1,3}){3}\b|@\w|\b[\w-]+\.(?!(conf|cgi)\b)[a-z]{2,}\b", re.I)
 
 
 def check_llm(raw: str, rules: dict) -> dict:
@@ -220,12 +220,13 @@ class Analyst:
         self._tasks: dict[str, asyncio.Task] = {}
         self._done: dict[str, tuple] = {}       # ip -> evidence already analysed
         self._live: dict[str, asyncio.TimerHandle] = {}
+        self._text: dict[str, tuple] = {}       # ip -> (verdict, checked LLM text for it)
         self._live_done: set[str] = set()
 
     def reset(self):
         for h in [*self._timers.values(), *self._live.values(), *self._tasks.values()]:
             h.cancel()
-        for d in (self._timers, self._first, self._tasks, self._done, self._live, self._live_done):
+        for d in (self._timers, self._first, self._tasks, self._done, self._live, self._live_done, self._text):
             d.clear()
 
     # ---------------------------------------------------------------- when to run
@@ -269,7 +270,7 @@ class Analyst:
         events = self.db.events_of([s["id"] for s in sessions])
         if not any(e["type"] in ("command", "login_attempt", "honeytoken_used") for e in events):
             return
-        evidence = (sessions[-1]["id"], sum(e["type"] in ("command", "login_attempt", "honeytoken_read", "honeytoken_used")
+        evidence = (sessions[0]["id"], sum(e["type"] in ("command", "login_attempt", "honeytoken_read", "honeytoken_used")
                                             for e in events))
         if self._done.get(ip) == evidence:
             return                               # nothing new since the last verdict
@@ -283,13 +284,19 @@ class Analyst:
     async def _run(self, ip, sessions, events):
         ids = [s["id"] for s in sessions]
         result = await asyncio.to_thread(analyse_rules, sessions, events)
+        verdict = (ids[0], result["actor"], result["severity"], result["goal"], *(t["id"] for t in result["techniques"]))
+        if self._text.get(ip, (None,))[0] == verdict:      # same verdict: keep the text, save the quota
+            await self.publish(ip, ids, {**result, **self._text[ip][1], "source": "AI"}, True)
+            return
         ask = self._may_ask()
         await self.publish(ip, ids, result, not ask)
         if not ask:
             return
         try:
-            raw = await self.llm.chat(self._messages(sessions, events, result), max_tokens=400, temperature=0.2)
-            result = {**result, **check_llm(raw, result), "source": "AI"}
+            raw = await self.llm.chat(self._messages(sessions, events, result), max_tokens=300, temperature=0.2, room=300)
+            text = check_llm(raw, result)
+            self._text[ip] = (verdict, text)
+            result = {**result, **text, "source": "AI"}
         except asyncio.CancelledError:
             raise
         except Exception as e:

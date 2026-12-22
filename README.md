@@ -1,28 +1,60 @@
 # HoneyCam AI
 
-A fake, weak IoT camera (honeypot) that records attackers, plus a live dashboard.
+A fake, weak IoT camera (honeypot) that records attackers, on a virtual Raspberry Pi style board,
+with a live 3D dashboard and an AI analyst. University IoT Security project.
+
+![Dashboard](docs/screenshots/3-ai-verdict-1366.png)
 
 ## Run
-1. Copy `.env.example` to `.env` and fill in `TELEGRAM_BOT_TOKEN` (optional).
-2. `docker compose up -d --build`
-3. Dashboard: http://127.0.0.1:5000
+1. Start Docker Desktop.
+2. First time only: copy `.env.example` to `.env`, fill in the keys (both are optional), then `docker compose --profile attack build`.
+3. Double click `demo.cmd` and choose `1`, or run `docker compose up -d` and open http://127.0.0.1:5000.
 
-## Attack it (from the same laptop)
-- SSH:    `ssh admin@127.0.0.1 -p 2222`   (password `admin`)
-- Telnet: `telnet 127.0.0.1 2323`
-- Web:    http://127.0.0.1:8080
+After the first build it starts without internet. Then the AI Shell uses static replies, the verdict text
+comes from the rules, and Telegram alerts wait until the connection is back.
 
-## Lab attackers (separate network, real traffic)
-- `docker compose run --rm bot`       botnet-style attack (scan, Telnet/SSH brute force, Mirai commands)
-- `docker compose run --rm attacker`  shell with ssh / telnet / nmap / curl; target host name: `camera`
-  e.g. `telnet camera 2323` · `ssh admin@camera -p 2222` · `nmap -p 2222,2323,8080 camera`
+## What you see
+| Part | Real source |
+|---|---|
+| 3D board | the state of the gpiozero pins inside the honeypot container |
+| Attacker terminal | the recorded commands and replies |
+| AI verdict | fixed rules decide severity and MITRE ATT&CK techniques, the LLM only writes the text |
+| Bottom line | Connected, Logged in, Commands, Analysed, Blocked, all from stored events |
+
+| Part | Pin | Meaning |
+|---|---|---|
+| Green LED | GPIO17 (pin 11) | honeypot online |
+| Amber LED | GPIO27 (pin 13) | someone is connected, blinks during login attempts |
+| Red LED | GPIO22 (pin 15) | attacker logged in |
+| Buzzer | GPIO24 (pin 18) | login, download attempt, stolen key used |
+| Block button | GPIO25 (pin 22) | blocks the most recent active attacker |
+| OLED (simulated) | GPIO2, GPIO3 (pins 3, 5) | status, attacker IP, verdict |
+
+## Attack it
+- `docker compose run --rm bot`: botnet-style attack from 172.31.0.50
+- `docker compose run --rm attacker`: a shell on 172.31.0.60, then `ssh admin@camera -p 2222` (password `admin`)
+- Web page: http://127.0.0.1:8080 (`admin` / `admin`)
+- Honeytoken: `cat /mnt/mtd/Config/cloud.conf` in the camera shell, then use that account on http://127.0.0.1:8080/cloud
 
 ## Safety
 - No attacker input is ever executed: the shell is a Python emulator (`honeypot/app/fakeshell.py`).
-- The honeypot container has no internet: `entrypoint.sh` allows outbound traffic only to the
-  internal `172.30.0.0/24` network, then drops root. The dashboard shows the live result of this check.
-- The honeypot holds no API keys; read-only filesystem, all capabilities dropped, memory/CPU/PID limits.
-- The dashboard is published on 127.0.0.1 only.
+- The honeypot has no internet, no API keys and no Docker socket, runs without root on a read-only filesystem.
+  The dashboard shows the live result of the internet check, repeated every minute.
+- The honeypot accepts no commands from outside: it fetches them from the dashboard (long poll, shared token).
+- The dashboard is published on 127.0.0.1 only and refuses requests from other websites and from the honeypot.
+- LLM answers are checked. An answer that plays the attack down, adds a technique or contains a link is dropped.
 
-## Useful
-- `docker compose logs -f honeypot` · `docker compose down` · `docker compose down -v` (wipe all data)
+## Honest limits
+- The board is a simulation of the hardware, not an emulation of the Raspberry Pi processor. The gpiozero code is
+  real and runs on virtual pins (`GPIOZERO_PIN_FACTORY=mock`). It was not tested on a physical board. The OLED has no I2C driver.
+- Blocking happens inside the honeypot program, not in a firewall. A restart of the honeypot clears the block list.
+- The attacks come from the lab network. The bot is our own script and copies the behaviour of Mirai.
+- Phones and the laptop's own browser reach the camera through Docker, so they all show the same address
+  (172.30.0.1 or similar). Blocking one of them blocks all of them, until `Unblock all`.
+- Bot or human is a simple rule based on the typing pause. With too little data it says unknown.
+
+## Files
+- `honeypot/app/hardware.py` pins, display, block · `control.py` commands from the dashboard
+- `dashboard/app/analyst.py` rules and LLM check · `dashboard/app/static/scene.js` 3D board
+- `dashboard/app/static/vendor/` Three.js 0.188.0 (MIT), stored locally so the page needs no internet
+- Useful: `docker compose logs -f honeypot` · `docker compose down` · `docker compose down -v` (wipes all data and the Telegram link)

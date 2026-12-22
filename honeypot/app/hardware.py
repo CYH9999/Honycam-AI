@@ -101,7 +101,8 @@ def state() -> dict:
     """Full state. Pin values are electrical levels: the button is pulled up, 0 = pressed."""
     target = _target()
     return {"pins": {str(k): v for k, v in _levels.items()}, "display": list(oled.lines),
-            "blocked": sorted(_blocked), "target": target["ip"] if target else None}
+            "blocked": sorted(_blocked), "target": target["ip"] if target else None,
+            "target_proto": target["proto"] if target else None}
 
 
 def _publish():

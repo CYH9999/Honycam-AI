@@ -23,6 +23,7 @@ class Telegram:
         self.queue: "asyncio.Queue[str]" = asyncio.Queue(maxsize=500)
         self.last_error = ""
         self.offline = False
+        self.checked = False   # True after the first real answer from Telegram
         self.pending = None   # message being retried
         self.sent = 0
 
@@ -36,6 +37,8 @@ class Telegram:
             state = "waiting_for_chat"
         elif self.last_error:
             state = "error"
+        elif not self.checked:
+            state = "checking"         # never say "on" before Telegram really answered
         else:
             state = "ok"
         return {"state": state, "sent": self.sent, "error": self.last_error,
@@ -60,6 +63,7 @@ class Telegram:
             data = await r.json(content_type=None)
             if not data.get("ok"):
                 raise RuntimeError(data.get("description", f"HTTP {r.status}"))
+            self.checked = True
             return data["result"]
 
     async def run(self):
@@ -98,11 +102,17 @@ class Telegram:
             # 2) send queued alerts, max ~1 per second.
             #    If Telegram can't be reached (VPN off), the message waits and is
             #    retried until the connection is back: no alert is lost.
-            backoff = 2
+            backoff, first = 2, True
             while True:
-                if self.pending is None:
-                    self.pending = await self.queue.get()
                 try:
+                    if self.pending is None:
+                        try:
+                            self.pending = await asyncio.wait_for(self.queue.get(), 1 if first else 45)
+                        except asyncio.TimeoutError:      # nothing to send: check that Telegram answers
+                            first = False
+                            await self._call(http, "getMe")
+                            self.offline, self.last_error, backoff = False, "", 2
+                            continue
                     await self._call(http, "sendMessage", chat_id=self.chat_id, text=self.pending,
                                      parse_mode="HTML", disable_web_page_preview=True)
                     self.sent += 1

@@ -17,6 +17,7 @@ MAX_PER_SESSION = 40
 MAX_PER_MINUTE = 20
 MAX_OUTPUT = 2500
 MAX_LINES = 40
+LOOP = re.compile(r"(\b\w{1,14}[-_ ,./])\1{3,}")     # "rtc-rtc-rtc-rtc-": the small model is stuck
 
 SYSTEM = """You are the BusyBox shell of an embedded IP camera. You are NOT an assistant.
 Device: {model}, firmware {firmware}, hostname {hostname}.
@@ -34,6 +35,7 @@ Rules:
 - This firmware DOES include these tools: give realistic, believable output for them, as a real camera would:
   lsmod, dmesg, insmod, rmmod, iwconfig, iwlist, route, arp, nslookup, ntpd, crontab, fw_printenv,
   nvram (vendor config tool: prints key=value camera settings), i2cdetect, devmem, logread, killall, find, xargs, md5sum, hexdump, strings.
+  lsmod prints the header "Module                  Size  Used by" and 8 to 12 different modules with short names.
   Kernel modules/drivers look like a small ARM camera SoC (image sensor, ISP, H.264 encoder, ethernet, wifi).
 - Only programs a tiny camera really lacks print: sh: <cmd>: not found
   e.g. apt, yum, pip, opkg, gcc, make, python, perl, sudo, systemctl, docker, lsblk, lsusb, words that are not programs.
@@ -69,6 +71,8 @@ class AIShell:
             lines = lines[:-1]                      # last line was cut off by the token limit
         out, seen, run, prev_shape = [], set(), 0, None
         for l in lines:
+            if LOOP.search(l) or len(l) > 300:      # stuck inside one line: drop it
+                continue
             if l.strip() and l in seen:             # exact duplicate line: drop
                 continue
             seen.add(l)
@@ -101,6 +105,8 @@ class AIShell:
         try:
             raw = await self.llm.chat(msgs, max_tokens=400, temperature=0.3)
             out = self._clean(raw, cut_last=self.llm.last_finish == "length")
+            if raw.strip() and not out.strip():     # nothing usable was left
+                raise ValueError("unusable answer")
         except Exception:
             return {"output": None, "engine": "fallback", "reason": self.llm.last_error or "LLM error"}
         self.cache[key] = out
