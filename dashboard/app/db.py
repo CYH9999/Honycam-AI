@@ -86,10 +86,15 @@ class DB:
 
     def visit(self, ip: str, gap=600) -> list[dict]:
         """The current visit of one attacker: its connections without a long pause, oldest first."""
-        out = []
-        for r in self.c.execute("SELECT * FROM sessions WHERE src_ip=? ORDER BY last DESC LIMIT 200", (ip,)):
-            if out and out[-1]["started"] - r["last"] > gap:
+        out, empty, start = [], 0, None
+        for r in self.c.execute("SELECT * FROM sessions WHERE src_ip=? ORDER BY last DESC LIMIT 5000", (ip,)):
+            if start is not None and start - r["last"] > gap:
                 break
+            start = r["started"]
+            if not (r["commands"] or r["login_attempts"]):
+                empty += 1
+                if empty > 50:             # many empty connections must not push out the evidence
+                    continue
             out.append(self._row(r))
         return out[::-1]
 

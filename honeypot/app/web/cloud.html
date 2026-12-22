@@ -1,0 +1,34 @@
+<!DOCTYPE html>
+<html>
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>VisionGate Cloud - Sign in</title>
+<style>
+  body { margin:0; background:#eef2f6; font:14px Tahoma, Verdana, Arial, sans-serif; color:#333; }
+  .top { background:#24507f; color:#fff; padding:12px 18px; font-size:15px; }
+  .box { max-width:360px; margin:9vh auto 0; background:#fff; border:1px solid #c7d0da; }
+  .in { margin:0 14px; }
+  h1 { margin:0; padding:14px 20px; font-size:15px; font-weight:normal; border-bottom:1px solid #dde3ea; }
+  form { padding:8px 20px 20px; }
+  label { display:block; margin:12px 0 4px; color:#555; }
+  input { width:100%; box-sizing:border-box; padding:9px; border:1px solid #b3bdc8; font:16px Tahoma, Arial, sans-serif; }
+  button { margin-top:16px; width:100%; background:#24507f; color:#fff; border:0; padding:11px; font:14px Tahoma, Arial, sans-serif; cursor:pointer; }
+  .err { color:#b3261e; margin-top:12px; min-height:17px; }
+  .foot { text-align:center; color:#687380; font-size:12px; margin-top:14px; }
+</style>
+</head>
+<body>
+<div class="top"><b>VisionGate</b> Cloud</div>
+<div class="in"><div class="box">
+  <h1>Backup account</h1>
+  <form method="post" action="/cloud/login">
+    <label for="u">Account</label><input id="u" type="text" name="username" autocomplete="off" autocapitalize="none">
+    <label for="p">Password</label><input id="p" type="password" name="password" autocomplete="off">
+    <button type="submit">Sign in</button>
+    <div class="err">{{ERROR}}</div>
+  </form>
+</div></div>
+<div class="foot">Recordings backup for VisionGate cameras</div>
+</body>
+</html>

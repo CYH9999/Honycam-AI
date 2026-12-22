@@ -2,21 +2,25 @@
 <html>
 <head>
 <meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Network Camera - Live View</title>
 <style>
   body { margin:0; background:#e9ecef; font:13px Tahoma, Verdana, Arial, sans-serif; color:#333; }
-  .top { background:#2f3b4c; color:#fff; padding:10px 18px; display:flex; justify-content:space-between; }
+  .top { background:#2f3b4c; color:#fff; padding:10px 18px; display:flex; flex-wrap:wrap; gap:6px 14px; justify-content:space-between; }
   .top b { color:#9fc2e6; }
-  .top a { color:#cfd8e3; text-decoration:none; margin-left:14px; }
-  .wrap { display:flex; gap:14px; padding:14px; }
-  .side { width:210px; background:#fff; border:1px solid #c7ccd3; }
-  .side div { padding:9px 12px; border-bottom:1px solid #eef0f2; }
-  .side a { color:#2f5d91; text-decoration:none; }
-  .main { flex:1; background:#fff; border:1px solid #c7ccd3; padding:12px; }
-  .video { background:#111; height:420px; display:flex; align-items:center; justify-content:center; color:#888; font-size:15px; }
+  .top a { color:#cfd8e3; text-decoration:none; margin-right:14px; }
+  .wrap { display:flex; gap:14px; padding:14px; align-items:flex-start; }
+  .side { width:210px; flex:none; background:#fff; border:1px solid #c7ccd3; }
+  .side a { display:block; padding:9px 12px; border-bottom:1px solid #eef0f2; color:#2f5d91; text-decoration:none; }
+  .main { flex:1; min-width:0; background:#fff; border:1px solid #c7ccd3; padding:12px; }
+  canvas { display:block; width:100%; max-width:1100px; background:#111; }
   table { border-collapse:collapse; margin-top:12px; }
   td { padding:4px 14px 4px 0; }
-  td:first-child { color:#777; }
+  td:first-child { color:#666; }
+  @media (max-width:760px) {
+    .wrap { flex-direction:column; padding:0; gap:0; } .main { order:-1; width:100%; box-sizing:border-box; border:0; padding:0 0 10px; }
+    table { margin-left:12px; } .side { width:100%; border:0; border-top:1px solid #c7ccd3; } .side a { padding:13px 14px; font-size:15px; }
+  }
 </style>
 </head>
 <body>
@@ -24,15 +28,16 @@
   <span><a href="/live">Live View</a><a href="/config/system">Configuration</a><a href="/logout">Logout</a></span></div>
 <div class="wrap">
   <div class="side">
-    <div><a href="/config/system">System Information</a></div>
-    <div><a href="/config/network">Network</a></div>
-    <div><a href="/config/users">User Management</a></div>
-    <div><a href="/config/stream">Video / RTSP</a></div>
-    <div><a href="/config/upgrade">Firmware Upgrade</a></div>
-    <div><a href="/config/backup">Backup &amp; Restore</a></div>
+    <a href="/config/system">System Information</a>
+    <a href="/config/network">Network</a>
+    <a href="/config/users">User Management</a>
+    <a href="/config/stream">Video / RTSP</a>
+    <a href="/cloud">Cloud Backup</a>
+    <a href="/config/upgrade">Firmware Upgrade</a>
+    <a href="/config/backup">Backup &amp; Restore</a>
   </div>
   <div class="main">
-    <div class="video">No Video Signal &mdash; channel 1</div>
+    <canvas id="v" width="960" height="540" aria-label="Live video, channel 1"></canvas>
     <table>
       <tr><td>Device Model</td><td>{{MODEL}}</td></tr>
       <tr><td>Firmware</td><td>{{FIRMWARE}}</td></tr>
@@ -41,5 +46,67 @@
     </table>
   </div>
 </div>
+<script>
+(function () {
+  var W = 960, H = 540, HZ = 205, cv = document.getElementById("v"), g = cv.getContext("2d");
+  function layer(w, h) { var c = document.createElement("canvas"); c.width = w; c.height = h; return c; }
+  function poly(c, pts, fill) { c.fillStyle = fill; c.beginPath(); pts.forEach(function (p, i) { c[i ? "lineTo" : "moveTo"](p[0], p[1]); }); c.closePath(); c.fill(); }
+
+  // ---- the empty car park, drawn once
+  var bg = layer(W, H), b = bg.getContext("2d"), s;
+  s = b.createLinearGradient(0, 0, 0, HZ); s.addColorStop(0, "#0b0d0e"); s.addColorStop(1, "#1d2122"); b.fillStyle = s; b.fillRect(0, 0, W, HZ);
+  s = b.createLinearGradient(0, HZ, 0, H); s.addColorStop(0, "#2a2e2f"); s.addColorStop(1, "#4a4f50"); b.fillStyle = s; b.fillRect(0, HZ, W, H - HZ);
+  b.fillStyle = "#33383a"; b.fillRect(0, 92, 610, 122);                                   // building
+  b.fillStyle = "#2a2f31"; b.fillRect(0, 84, 616, 10);
+  for (var i = 0; i < 6; i++) { b.fillStyle = i === 4 ? "#8f9590" : "#15191a"; b.fillRect(36 + i * 94, 116, 52, 34); b.fillStyle = "#33383a"; b.fillRect(61 + i * 94, 116, 2, 34); }
+  b.fillStyle = "#202527"; b.fillRect(470, 160, 34, 54); b.fillStyle = "#4d5355"; b.fillRect(497, 186, 3, 6);
+  b.strokeStyle = "#3b4143"; b.lineWidth = 1;                                              // fence
+  for (i = 616; i < W; i += 9) { b.beginPath(); b.moveTo(i, 150); b.lineTo(i, 212); b.stroke(); }
+  b.lineWidth = 3; [150, 211].forEach(function (y) { b.beginPath(); b.moveTo(612, y); b.lineTo(W, y); b.stroke(); });
+  for (i = 0; i < 8; i++) {                                                                // parking lines
+    var x = -260 + i * 200, t = 480 + (x - 480) * 0.42;
+    poly(b, [[t - 1.5, 262], [t + 1.5, 262], [x + 6, 470], [x - 6, 470]], "#9a9f9c");
+  }
+  poly(b, [[0, 259], [W, 259], [W, 263], [0, 263]], "#878c8a");
+  function car(x, y, k, c) {
+    b.save(); b.translate(x, y); b.scale(k, k);
+    b.fillStyle = "rgba(0,0,0,.45)"; b.beginPath(); b.ellipse(0, 6, 112, 15, 0, 0, 7); b.fill();
+    poly(b, [[-104, -8], [-104, -34], [-78, -44], [-46, -72], [30, -72], [64, -44], [100, -36], [106, -8]], c);
+    poly(b, [[-66, -45], [-42, -66], [-10, -66], [-10, -45]], "#14181a"); poly(b, [[-4, -45], [-4, -66], [26, -66], [52, -45]], "#14181a");
+    b.fillStyle = "#0b0d0e"; [-62, 62].forEach(function (w) { b.beginPath(); b.arc(w, -5, 18, 0, 7); b.fill(); }); b.fillStyle = "#6c7274"; [-62, 62].forEach(function (w) { b.beginPath(); b.arc(w, -5, 8, 0, 7); b.fill(); });
+    b.fillStyle = "#a9afab"; b.fillRect(96, -32, 8, 7); b.restore();
+  }
+  car(232, 300, 0.8, "#52585a"); car(748, 330, 1.02, "#3c4244");
+  b.fillStyle = "#1b1f20"; b.fillRect(566, 34, 7, 244); b.fillRect(520, 34, 50, 5); b.fillStyle = "#e9ede4"; b.fillRect(508, 37, 30, 6);     // lamp post
+
+  var lamp = layer(W, H), l = lamp.getContext("2d");                                       // light of the lamp
+  s = l.createRadialGradient(523, 42, 0, 523, 42, 90); s.addColorStop(0, "rgba(240,245,232,.85)"); s.addColorStop(.2, "rgba(225,232,220,.25)"); s.addColorStop(1, "rgba(225,232,220,0)"); l.fillStyle = s; l.fillRect(0, 0, W, 200);
+  s = l.createLinearGradient(0, 40, 0, 420); s.addColorStop(0, "rgba(222,230,216,.20)"); s.addColorStop(1, "rgba(222,230,216,0)"); poly(l, [[510, 43], [536, 43], [760, 420], [290, 420]], s);
+  l.save(); l.translate(523, 350); l.scale(1, .3); s = l.createRadialGradient(0, 0, 10, 0, 0, 330); s.addColorStop(0, "rgba(222,230,216,.38)"); s.addColorStop(1, "rgba(222,230,216,0)"); l.fillStyle = s; l.beginPath(); l.arc(0, 0, 330, 0, 7); l.fill(); l.restore();
+
+  var dark = layer(W, H), d = dark.getContext("2d"); s = d.createRadialGradient(W / 2, H / 2, 200, W / 2, H / 2, 620); s.addColorStop(0, "rgba(0,0,0,0)"); s.addColorStop(1, "rgba(0,0,0,.72)"); d.fillStyle = s; d.fillRect(0, 0, W, H);
+  var grain = [0, 1, 2, 3].map(function () { var c = layer(240, 135), n = c.getContext("2d"), im = n.createImageData(240, 135); for (var i = 0; i < im.data.length; i += 4) { var v = Math.random() * 255; im.data[i] = im.data[i + 1] = im.data[i + 2] = v; im.data[i + 3] = 26; } n.putImageData(im, 0, 0); return c; });
+
+  function two(n) { return (n < 10 ? "0" : "") + n; }
+  function text(t, x, y, align) { g.textAlign = align; g.lineWidth = 4; g.strokeStyle = "rgba(0,0,0,.75)"; g.strokeText(t, x, y); g.fillStyle = "#f1f3f0"; g.fillText(t, x, y); }
+  var n = 0, flicker = 0;
+  function frame() {
+    if (document.hidden) return;
+    n++; var now = new Date(), t = now.getTime() / 1000;
+    if (flicker > 0) flicker--; else if (Math.random() < 0.006) flicker = 5;
+    g.globalAlpha = 1; g.drawImage(bg, 0, 0);
+    g.globalAlpha = flicker % 2 ? 0.45 : 0.94 + Math.sin(t * 9) * 0.03; g.drawImage(lamp, 0, 0); g.globalAlpha = 1;
+    g.fillStyle = "rgba(240,244,235,.8)";                                                  // insects around the lamp
+    for (var i = 0; i < 5; i++) g.fillRect(523 + Math.sin(t * (1.3 + i * .4) + i * 2) * (18 + i * 7), 58 + Math.cos(t * (1.7 + i * .3) + i) * (12 + i * 5), 2, 2);
+    g.drawImage(dark, 0, 0); g.imageSmoothingEnabled = false; g.drawImage(grain[n % 4], 0, 0, W, H); g.imageSmoothingEnabled = true;
+    g.fillStyle = "rgba(255,255,255,.03)"; g.fillRect(0, (n * 7) % (H + 60) - 60, W, 46);
+    g.font = "bold 27px Consolas, Menlo, monospace"; g.textBaseline = "top";
+    text(now.getFullYear() + "-" + two(now.getMonth() + 1) + "-" + two(now.getDate()) + " " + two(now.getHours()) + ":" + two(now.getMinutes()) + ":" + two(now.getSeconds()), 22, 20, "left");
+    text("CH1", W - 22, H - 46, "right"); text("REC", W - 22, 20, "right");
+    if (now.getMilliseconds() < 600) { g.fillStyle = "#d8352b"; g.beginPath(); g.arc(W - 88, 32, 9, 0, 7); g.fill(); }
+  }
+  frame(); setInterval(frame, 80);
+})();
+</script>
 </body>
 </html>

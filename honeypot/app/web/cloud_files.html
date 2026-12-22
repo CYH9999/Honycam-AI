@@ -1,0 +1,29 @@
+<!DOCTYPE html>
+<html>
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>VisionGate Cloud - Recordings</title>
+<style>
+  body { margin:0; background:#eef2f6; font:14px Tahoma, Verdana, Arial, sans-serif; color:#333; }
+  .top { background:#24507f; color:#fff; padding:12px 18px; font-size:15px; }
+  .wrap { max-width:720px; margin:22px auto; padding:0 14px; }
+  .box { background:#fff; border:1px solid #c7d0da; padding:18px 20px; }
+  h1 { margin:0 0 6px; font-size:16px; font-weight:normal; }
+  .bar { height:8px; background:#dbe3ec; margin:14px 0 8px; overflow:hidden; }
+  .bar i { display:block; width:30%; height:100%; background:#24507f; animation:m 2.2s ease-in-out infinite alternate; }
+  @keyframes m { from { margin-left:0 } to { margin-left:70% } }
+  table { width:100%; border-collapse:collapse; margin-top:18px; } th { text-align:left; font-weight:normal; color:#687380; border-bottom:1px solid #dde3ea; padding:6px 0; }
+  td { padding:16px 0; color:#687380; }
+</style>
+</head>
+<body>
+<div class="top"><b>VisionGate</b> Cloud</div>
+<div class="wrap"><div class="box">
+  <h1>Recordings of {{HOST}}</h1>
+  <div>Syncing with the camera. This can take several minutes.</div>
+  <div class="bar"><i></i></div>
+  <table><tr><th>Date</th><th>Length</th><th>Size</th></tr><tr><td colspan="3">No recordings available yet</td></tr></table>
+</div></div>
+</body>
+</html>

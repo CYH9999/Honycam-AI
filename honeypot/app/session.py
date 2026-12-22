@@ -36,6 +36,7 @@ class Session:
         emit("session_start", session=self.id, proto=proto, src_ip=src_ip, src_port=src_port,
              client=client_version)
         self.end_reason = ""
+        self.token_read = False
         self._kick = kick
         hardware.on_connect(self.id, src_ip, proto, self.kick)
 
@@ -82,6 +83,10 @@ class Session:
         emit("command", session=self.id, proto=self.proto, src_ip=self.ip, command=line,
              output=out[:4000], think_time=think, n=self.commands, engine=engine,
              ai_error=ai_error)
+        if config.CLOUD_PASS in out and not self.token_read:   # checked in the output: works for cat, grep, cp ...
+            self.token_read = True
+            emit("honeytoken_read", session=self.id, proto=self.proto, src_ip=self.ip,
+                 path="/mnt/mtd/Config/cloud.conf", command=line)
         hardware.on_command(self.id, download=bool(DOWNLOAD_TOOLS.search(line)))
         return out
 

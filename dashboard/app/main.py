@@ -107,6 +107,15 @@ class Hub:
             if any(w in cmd + " " for w in DOWNLOAD_WORDS):
                 self.tg.alert(f"📥 <b>Malware download attempt</b> from <code>{esc(ip)}</code>\n<code>{esc(cmd[:300])}</code>")
                 return "download"
+        elif t == "honeytoken_read":
+            self.tg.alert(f"🪤 <b>Honeytoken read</b>\n<code>{esc(ip)}</code> opened the fake cloud password file")
+            return "honeytoken_read"
+        elif t == "honeytoken_used":
+            by = ev.get("read_by")
+            self.tg.alert(f"🔴 <b>CRITICAL: STOLEN KEY USED</b>\nUsed from: <code>{esc(ip)}</code>\n"
+                          f"Read by: {f'<code>{esc(by)}</code>' if by else 'unknown'}\n"
+                          f"account: <code>{esc(ev.get('username'))}</code>")
+            return "honeytoken_used"
         elif t == "ip_blocked":
             self.tg.alert(f"⛔ <b>Attacker blocked</b>\n<code>{esc(ip)}</code> · "
                           f"{int(ev.get('closed_sessions') or 0)} open session(s) closed")
@@ -165,6 +174,8 @@ class Hub:
                 await self.set_gpio(ev.get("gpio"))
                 await self.broadcast({"kind": "sensor", "sensor": self.sensor_info()})
                 continue
+            if ev["type"] == "honeytoken_used":       # who stole it? the last one who read the file
+                ev["read_by"] = (self.db.last_of("honeytoken_read") or {}).get("src_ip")
             sess = self.db.add_event(ev)
             alarm = self.alerts_for(ev, sess)
             if ev["type"] == "sensor_status":
@@ -242,15 +253,23 @@ async def h_session(request: web.Request):
     return web.json_response({"session": hub.db.session(sid), "events": hub.db.session_events(sid)})
 
 
+async def h_health(request: web.Request):
+    return web.json_response({"sensor": hub.sensor_info(), "ai": hub.llm.status(), "telegram": hub.tg.status(),
+                              "board": hub.gpio is not None, "control": hub.control.connected})
+
+
 async def h_attacker(request: web.Request):
     return web.json_response({"events": hub.db.attacker_events(request.match_info["ip"])})
 
 
 @web.middleware
-async def sensor_limits(request: web.Request, handler):
+async def access_limits(request: web.Request, handler):
     """The honeypot is the exposed machine: even if it were taken over, it must not
     read the dashboard or use the operator buttons."""
     if SENSOR_IP and request.remote == SENSOR_IP and request.path not in SENSOR_PATHS:
+        return web.Response(status=403)
+    # a foreign website that points its own name at 127.0.0.1 (DNS rebinding) must not read events
+    if request.path not in SENSOR_PATHS and request.headers.get("Host") not in OWN_HOSTS:
         return web.Response(status=403)
     return await handler(request)
 
@@ -276,8 +295,12 @@ async def no_stale_files(request, response):
 
 async def status_loop():
     """Push sensor/Telegram status every 15 s (so 'offline' shows even with no events)."""
+    n = 0
     while True:
         await asyncio.sleep(15)
+        n += 1
+        if n % 3 == 0 and hub.llm.status()["state"] == "error":
+            await hub.llm.selftest()             # the internet may be back
         await hub.broadcast({"kind": "sensor", "sensor": hub.sensor_info(), "telegram": hub.tg.status(),
                              "ai": hub.llm.status()})
 
@@ -291,7 +314,7 @@ async def on_startup(app):
 def make_app():
     global hub
     hub = Hub()
-    app = web.Application(middlewares=[sensor_limits], client_max_size=4 * 1024 * 1024)
+    app = web.Application(middlewares=[access_limits], client_max_size=4 * 1024 * 1024)
     app.add_routes([
         web.post("/ingest", h_ingest),
         web.post("/ai/shell", h_ai_shell),
@@ -300,6 +323,7 @@ def make_app():
         web.get("/ws", h_ws),
         web.get("/api/session/{sid}", h_session),
         web.get("/api/attacker/{ip}", h_attacker),
+        web.get("/api/health", h_health),
         web.get("/", h_index),
         web.static("/static", STATIC),
     ])

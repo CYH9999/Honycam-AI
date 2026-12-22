@@ -20,6 +20,7 @@ WEB_DIR = os.path.join(os.path.dirname(__file__), "web")
 WEB_IDLE = 30   # HTTP has no clear end: a "web session" ends after 30 s without a request
 
 _web_sessions: dict[str, dict] = {}   # ip -> {"id", "last", "started"}
+_cloud_cookies: dict[str, str] = {}   # same for the fake cloud page
 _sweeper: asyncio.Task | None = None
 _cookies: dict[str, str] = {}         # cookie -> ip that logged in
 
@@ -52,8 +53,9 @@ def _end_session(ip: str, reason: str):
 
 def _drop_ip(ip: str):
     """The IP was blocked: its cookies and its web session are gone."""
-    for c in [c for c, owner in _cookies.items() if owner == ip]:
-        del _cookies[c]
+    for jar in (_cookies, _cloud_cookies):
+        for c in [c for c, owner in jar.items() if owner == ip]:
+            del jar[c]
     _end_session(ip, "blocked")
 
 
@@ -83,7 +85,7 @@ async def log_everything(request: web.Request, handler):
     body = ""
     if request.can_read_body and request.content_length and request.content_length < 65536:
         body = (await request.read()).decode("utf-8", "replace")
-    if request.path != "/login":  # login has its own, richer event
+    if request.path not in ("/login", "/cloud/login"):  # logins have their own, richer event
         emit("http_request", session=sid, proto="http", src_ip=ip, method=request.method,
              path=request.path_qs[:2000], user_agent=ua[:500], body=body[:2000])
     try:
@@ -144,6 +146,31 @@ async def config_page(request):
                              "Error: plugin not installed.</body></html>", content_type="text/html")
 
 
+async def cloud(request):
+    if request.cookies.get("vg_cloud") in _cloud_cookies:
+        return _page("cloud_files.html", HOST=config.DEVICE_HOSTNAME)
+    return _page("cloud.html", ERROR="")
+
+
+async def cloud_login(request):
+    data = await request.post()
+    user = str(data.get("username", ""))[:200].strip()
+    pw = str(data.get("password", ""))[:200].strip()
+    if (user, pw) != (config.CLOUD_USER, config.CLOUD_PASS):
+        emit("login_attempt", session=request["sid"], proto="http", src_ip=request["ip"], service="cloud",
+             username=user, password=pw, success=False, client=request.headers.get("User-Agent", "")[:500])
+        hardware.on_login(request["sid"], False)
+        return _page("cloud.html", ERROR="Wrong account or password.")
+    emit("honeytoken_used", session=request["sid"], proto="http", src_ip=request["ip"], username=user,
+         client=request.headers.get("User-Agent", "")[:500])
+    hardware.on_token_used(request["sid"], request["ip"])
+    token = secrets.token_hex(16)
+    _cloud_cookies[token] = request["ip"]
+    resp = web.HTTPFound("/cloud")
+    resp.set_cookie("vg_cloud", token, httponly=True)
+    raise resp
+
+
 async def not_found(request):
     return web.Response(status=404, content_type="text/html",
                         text="<HTML><HEAD><TITLE>404 Not Found</TITLE></HEAD>\n<BODY><H1>404 Not Found</H1>\n"
@@ -157,6 +184,7 @@ async def start():
         web.post("/login", login), web.get("/login", index),
         web.get("/live", live), web.get("/logout", logout),
         web.get("/config/{page}", config_page),
+        web.get("/cloud", cloud), web.get("/cloud/login", cloud), web.post("/cloud/login", cloud_login),
         web.route("*", "/{tail:.*}", not_found),
     ])
     runner = web.AppRunner(app, access_log=None)

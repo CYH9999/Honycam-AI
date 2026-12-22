@@ -236,6 +236,14 @@ def on_command(sid: str, download: bool = False):
     _refresh()
 
 
+def on_token_used(sid: str, ip: str):
+    """Somebody logged in with the planted cloud password."""
+    if sid in _open:
+        _open[sid].update(last=time.time(), logged_in=True)
+    _beep(6)
+    _show_alert(10, "STOLEN KEY USED", ip)
+
+
 def on_end(sid: str):
     global _red_until
     s = _open.pop(sid, None)

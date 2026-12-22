@@ -51,6 +51,10 @@ function beep(freq, dur, when, vol = 0.18) {
 }
 function alarm(kind, ev) {      // logins and downloads are heard through the buzzer pin itself
   if (kind === "login_success") flash("Attacker logged in");
+  else if (kind === "honeytoken_used") {
+    flash(`STOLEN KEY USED from ${ev.src_ip}` + (ev.read_by ? `, read by ${ev.read_by}` : ""), false, 9000);
+    for (let i = 0; i < 6; i++) { beep(1500, .16, i * .36, .2); beep(750, .16, i * .36 + .18, .2); }
+  } else if (kind === "honeytoken_read") flash("Honeytoken read: fake cloud password opened");
   else if (kind === "blocked") { flash(`Blocked ${ev.src_ip}`); beep(520, .16, 0); beep(260, .3, .18); }
   else if (kind === "brute_force") { beep(330, .25, 0); beep(330, .25, .35); }
   else if (kind === "new_ip") beep(740, .12, 0, .1);
@@ -60,9 +64,9 @@ $("bSound").onclick = () => {
   soundOn = !soundOn; $("bSound").textContent = soundOn ? "Sound on" : "Enable sound"; $("bSound").classList.toggle("on", soundOn);
   beep(740, .1, 0, .08);
 };
-function flash(text, info) {
+function flash(text, info, ms = 3500) {
   const f = $("flash"); f.textContent = text; f.classList.toggle("info", !!info); f.classList.add("show");
-  clearTimeout(flash.t); flash.t = setTimeout(() => f.classList.remove("show"), 3500);
+  clearTimeout(flash.t); flash.t = setTimeout(() => f.classList.remove("show"), ms);
 }
 
 // ------------------------------------------------------------------ actions
@@ -119,7 +123,7 @@ function renderStages() {
   const rows = focus ? (focus.id ? [sessions.get(focus.id)].filter(Boolean) : recentOf(focus.ip)) : [], set = (k, on, text) => { const li = document.querySelector(`[data-s=${k}]`); li.classList.toggle("done", !!on); li.querySelector("small").textContent = on ? text : ""; };
   const ok = rows.find(s => s.success), cmds = rows.reduce((n, s) => n + s.commands, 0), an = analysisOf(rows), blocked = focus && gpio?.blocked?.includes(focus.ip);
   set("connected", rows.length, focus?.ip); set("login", ok, ok ? `${clean(ok.username)} / ${clean(ok.password)}` : "");
-  set("commands", cmds, `${cmds} recorded`); set("analysed", an, an ? `${an.actor}, ${an.severity}` : ""); set("blocked", blocked, "by GPIO25");
+  set("commands", cmds, `${cmds} recorded`); set("analysed", an, an ? (an.actor === "Unknown" ? an.severity : `${an.actor}, ${an.severity}`) : ""); set("blocked", blocked, "by GPIO25");
   renderVerdict(an, rows);
 }
 
@@ -130,7 +134,7 @@ let shownVerdict = null;
 function renderVerdict(a, rows) {
   const key = a ? JSON.stringify(a) : rows.length ? "wait" : "none"; if (key === shownVerdict) return; shownVerdict = key;
   if (!a) { $("verdict").innerHTML = `<div class="top"><h2>AI verdict</h2></div><p>${rows.length ? "No verdict yet. The analysis runs when the session ends, when the attacker is blocked, or after a few commands." : "Waiting for the first attacker."}</p>`; return; }
-  $("verdict").innerHTML = `<div class="top"><h2>AI verdict</h2><span class="sev ${esc(a.severity)}">${esc(a.severity)}</span><span class="actor">${esc(a.actor)}</span><span class="src">Text: ${a.source === "AI" ? "AI" : "Rules"}</span></div>
+  $("verdict").innerHTML = `<div class="top"><h2>AI verdict</h2><span class="sev ${esc(a.severity)}">${esc(a.severity)}</span><span class="actor">${a.actor === "Unknown" ? "Bot or human: unknown" : esc(a.actor)}</span><span class="src">Text: ${a.source === "AI" ? "AI" : "Rules"}</span></div>
     <div class="goal">${esc(clean(a.goal))}</div>${a.summary ? `<p>${esc(clean(a.summary))}</p>` : ""}
     <div class="tech">${a.techniques.map(t => `<span title="${esc(clean(t.evidence))}"><b>${esc(t.id)}</b> ${esc(t.name)}</span>`).join("")}</div>
     <ul>${a.reasons.map(r => `<li>${esc(clean(r))}</li>`).join("")}</ul>${a.defence ? `<p><b>Defence:</b> ${esc(clean(a.defence))}</p>` : ""}`;

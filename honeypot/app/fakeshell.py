@@ -60,6 +60,9 @@ _BASE_FS = {
     ),
     "/mnt/mtd/Config/users.conf": "admin:admin:0\n",
     "/mnt/mtd/Config/rtsp.conf": "STREAM_MAIN=/live/ch0\nSTREAM_SUB=/live/ch1\nAUTH=basic\n",
+    "/mnt/mtd/Config/cloud.conf": (
+        f"CLOUD_ENABLE=1\nCLOUD_URL=/cloud\nCLOUD_USER={config.CLOUD_USER}\nCLOUD_PASS={config.CLOUD_PASS}\n"
+    ),
     "/app/bin/ipcam": "\x7fELF\x01\x01\x01" + "\x00" * 9 + "(binary)\n",
     "/app/bin/onvif_srv": "\x7fELF\x01\x01\x01" + "\x00" * 9 + "(binary)\n",
     "/app/www/index.html": "<html><head><title>Network Camera</title></head></html>\n",
@@ -367,6 +370,8 @@ class FakeShell:
             else:
                 out.append(f"cat: can't open '{raw}': No such file or directory\n")
         return "".join(out)
+
+    c_more = c_less = c_strings = c_cat
 
     def c_echo(self, a):
         args = a[1:]

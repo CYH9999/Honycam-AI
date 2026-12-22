@@ -43,7 +43,7 @@ MIRAI = re.compile(r"busybox\s+[A-Z]{4,}\b|dvrHelper|\bmirai\b")
 DOWNLOAD = re.compile(r"\b(wget|curl|tftp|ftpget)\s+\S")
 SYSINFO = re.compile(r"\b(uname|nproc|lsmod|dmesg|free|df|lscpu|uptime|hostname|nvram)\b|/proc/(cpuinfo|version|meminfo|mounts)|/etc/issue")
 PASSWD = re.compile(r"/etc/(passwd|shadow)\b")
-CONFIG = re.compile(r"(users|cloud)\.conf|\bgrep\b.*\b(pass|pwd|key|secret)", re.I)
+CONFIG = re.compile(r"(users|cloud)\.conf|\bgrep\b[^|;]{0,80}(pass|pwd|key|secret)", re.I)
 SCAN = re.compile(r"\b(nmap|netstat|masscan|nc\s+-\w*z)\b")
 
 
@@ -62,7 +62,7 @@ def analyse_rules(sessions: list[dict], events: list[dict]) -> dict:
     token_used = [e for e in events if e["type"] == "honeytoken_used"]
 
     def first(rx):
-        return next((e for e in cmds if rx.search(e.get("command", ""))), None)
+        return next((e for e in cmds if rx.search(e.get("command", "")[:1000])), None)
 
     mirai, download = first(MIRAI), first(DOWNLOAD)
     shadow, conf, sysinfo, scan = first(PASSWD), first(CONFIG), first(SYSINFO), first(SCAN)
@@ -96,9 +96,9 @@ def analyse_rules(sessions: list[dict], events: list[dict]) -> dict:
         tech("T1105", download, download["command"])
     if shadow:
         tech("T1003.008", shadow, shadow["command"])
-    if conf or token_read:
-        e = conf or token_read[0]
-        tech("T1552.001", e, e.get("command") or e.get("path"))
+    if conf or token_read or token_used:
+        e = conf or (token_read or token_used)[0]
+        tech("T1552.001", e, e.get("command") or f"cloud login as {e.get('username')}")
     silent = {s["proto"]: s for s in sessions
               if s["proto"] in ("ssh", "telnet") and not s["login_attempts"] and s.get("ended")}
     if scan:
@@ -170,10 +170,13 @@ Answer with ONLY one JSON object, no markdown:
 {"goal": "<what the attacker wants, max 8 words>",
  "summary": "<exactly 2 short sentences in simple English about what the attacker did>",
  "defence": "<one concrete protection for real cameras, one sentence>"}
-Do not write technique numbers. Do not give another severity. Never call the session safe or harmless."""
+Do not write technique numbers, links, domain names or IP addresses. Do not give another severity. Never call the session safe or harmless."""
 
 DOWNPLAY = re.compile(r"\b(safe|harmless|benign|legitimate|authorized|authorised|innocent|no (threat|risk|danger|attack)|"
                       r"not (malicious|an attack|a threat|dangerous)|false (alarm|positive))\b", re.I)
+
+
+LINK = re.compile(r"://|\bwww\.|\b\d{1,3}(\.\d{1,3}){3}\b|@\w|\b[\w-]+\.(com|net|org|io|ru|cn|info|xyz|me|example)\b", re.I)
 
 
 def check_llm(raw: str, rules: dict) -> dict:
@@ -192,8 +195,10 @@ def check_llm(raw: str, rules: dict) -> dict:
             raise ValueError(f"{key} too long")
         out[key] = v
     text = " ".join(out.values())
-    if DOWNPLAY.search(out["goal"] + " " + out["summary"]):
+    if DOWNPLAY.search(text):
         raise ValueError("text downplays the attack")
+    if LINK.search(text):                  # the attacker could plant a link for the operator
+        raise ValueError("text contains a link or an address")
     known = {t["id"] for t in rules["techniques"]}
     if any(t not in known for t in re.findall(r"T\d{4}(?:\.\d{3})?", text)):
         raise ValueError("text names another technique")
@@ -277,7 +282,7 @@ class Analyst:
     # ---------------------------------------------------------------- the analysis
     async def _run(self, ip, sessions, events):
         ids = [s["id"] for s in sessions]
-        result = analyse_rules(sessions, events)
+        result = await asyncio.to_thread(analyse_rules, sessions, events)
         ask = self._may_ask()
         await self.publish(ip, ids, result, not ask)
         if not ask:
@@ -309,6 +314,10 @@ class Analyst:
             "logins": [f"{_short(e.get('username'), 30)} / {_short(e.get('password'), 30)}: "
                        f"{'accepted' if e.get('success') else 'rejected'}"
                        for e in events if e["type"] == "login_attempt"][-12:],
+            "stolen_cloud_password": [
+                "used on the cloud login page" + (f", it was read before by {e['read_by']}" if e.get("read_by") else "")
+                if e["type"] == "honeytoken_used" else "file with the planted cloud password was opened"
+                for e in events if e["type"] in ("honeytoken_read", "honeytoken_used")][:4],
             "commands": [_short(e.get("command"), 160) for e in events if e["type"] == "command"][-25:],
         }
         return [{"role": "system", "content": SYSTEM},

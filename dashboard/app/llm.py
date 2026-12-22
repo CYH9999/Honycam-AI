@@ -30,6 +30,7 @@ class LLM:
         self.last_error = ""
         self.last_ok = 0.0
         self.last_finish = ""
+        self._down_until = 0.0         # no internet: do not make every command wait for a timeout
         self._http: aiohttp.ClientSession | None = None
 
     def status(self) -> dict:
@@ -57,6 +58,8 @@ class LLM:
         """One chat completion. Raises on any failure (callers fall back)."""
         if not self.enabled:
             raise RuntimeError("LLM disabled")
+        if time.time() < self._down_until:
+            raise RuntimeError(self.last_error)
         if self._http is None or self._http.closed:
             self._http = aiohttp.ClientSession(timeout=aiohttp.ClientTimeout(total=self.timeout))
         self.calls += 1
@@ -88,5 +91,7 @@ class LLM:
         except Exception as e:
             self.failures += 1
             self.last_error = (str(e) or e.__class__.__name__)[:200]
+            if isinstance(e, (aiohttp.ClientConnectionError, asyncio.TimeoutError)):
+                self._down_until = time.time() + 20
             log.warning("LLM call failed: %s", self.last_error)
             raise

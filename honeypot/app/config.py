@@ -26,6 +26,11 @@ ACCEPT_CREDS = {
     if ":" in p
 }
 
+# Honeytoken: a made-up account that exists only in this trap. Nobody has a reason to know it,
+# so any use proves that it was stolen from the camera. ".example" is a reserved domain.
+CLOUD_USER = "svc-backup@visiongate.example"
+CLOUD_PASS = "Fake-Trap-Key-4471"
+
 # Where events go (the dashboard container) and the shared key file it creates
 COLLECTOR_URL = _env("COLLECTOR_URL", "http://dashboard:5000/ingest")
 INGEST_KEY_FILE = _env("INGEST_KEY_FILE", "/keys/ingest.key")
