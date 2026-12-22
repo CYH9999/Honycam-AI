@@ -238,7 +238,7 @@ function connect() {
     if (m.kind === "gpio") setGpio(m.gpio);
     else if (m.kind === "event") onEvent(m);
     else if (m.kind === "sensor") renderStatus(m);
-    else if (m.kind === "analysis") { const s = sessions.get(m.session); if (s) s.analysis = m.analysis; renderStages(); renderList(); }
+    else if (m.kind === "analysis") { for (const id of m.sessions) { const s = sessions.get(id); if (s) s.analysis = m.analysis; } renderStages(); renderList(); }
     else if (m.kind === "snapshot") {
       sessions.clear(); m.sessions.forEach(s => sessions.set(s.id, s));
       gpio = m.gpio; online = m.sensor.online; renderStatus(m); renderStats(m.stats);

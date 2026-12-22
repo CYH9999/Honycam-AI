@@ -10,6 +10,7 @@ import time
 from aiohttp import web, WSMsgType
 
 from .ai_shell import AIShell
+from .analyst import SEVERITIES, Analyst, oled_text
 from .control import Control
 from .db import DB, DOWNLOAD_WORDS
 from .llm import LLM
@@ -53,6 +54,8 @@ class Hub:
         self.llm = LLM()
         self.ai_shell = AIShell(self.llm)
         self.control = Control()
+        self.analyst = Analyst(self.db, self.verdict)
+        self.reported: dict[str, tuple[str, int]] = {}   # ip -> (visit, severity) already sent to Telegram
         self.last_heartbeat = 0.0
         self.status = self.db.last_of("sensor_status") or {}   # refreshed by every heartbeat
         self.gpio: dict | None = None                          # latest pin state, memory only
@@ -116,6 +119,22 @@ class Hub:
                           f"{sess['commands']} commands in {ev.get('duration', 0)}s\n<pre>{lines}{more}</pre>")
         return None
 
+    async def verdict(self, ip: str, sids: list[str], a: dict, final: bool):
+        """New result of the analyst: store it, show it, put it on the device display."""
+        self.db.save_analysis(sids, a)
+        self.control.send("verdict", ip=ip, text=oled_text(a))
+        await self.broadcast({"kind": "analysis", "sessions": sids, "analysis": a})
+        rank = SEVERITIES.index(a["severity"])
+        old = self.reported.get(ip)
+        # one Telegram message per visit; a second one only if the severity went up
+        if final and (old is None or old[0] != sids[0] or rank > old[1]):
+            self.reported[ip] = (sids[0], rank)
+            techs = "\n".join(f"<code>{esc(t['id'])}</code> {esc(t['name'])}" for t in a["techniques"])
+            text = f"\n{esc(a['summary'])}" if a["summary"] else ""
+            self.tg.alert(f"🧠 <b>Verdict: {esc(a['actor'])}, {esc(a['severity'])}</b>\n<code>{esc(ip)}</code>\n"
+                          f"Goal: {esc(a['goal'])}{text}\n{techs}\nDefence: {esc(a['defence'])}\n"
+                          f"<i>Text: {esc(a['source'])}</i>")
+
     async def set_gpio(self, state):
         if isinstance(state, dict) and state != self.gpio:
             self.gpio = state
@@ -126,6 +145,8 @@ class Hub:
         self.db.clear()
         self.ai_shell.reset()
         self.brute_alerted.clear()
+        self.analyst.reset()
+        self.reported.clear()
         self.control.send("reset")
         await self.broadcast(self.snapshot())
 
@@ -151,6 +172,7 @@ class Hub:
             await self.broadcast({"kind": "event", "event": ev, "session": sess, "alarm": alarm,
                                   "stats": self.db.stats(), "sensor": self.sensor_info(),
                                   "telegram": self.tg.status(), "ai": self.llm.status()})
+            self.analyst.on_event(ev, sess)
 
 
 hub: Hub | None = None

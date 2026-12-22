@@ -26,6 +26,8 @@ class DB:
         self.c = sqlite3.connect(path)
         self.c.row_factory = sqlite3.Row
         self.c.executescript(SCHEMA)
+        if "analysis" not in [r["name"] for r in self.c.execute("PRAGMA table_info(sessions)")]:
+            self.c.execute("ALTER TABLE sessions ADD COLUMN analysis TEXT")
         self.c.commit()
 
     def add_event(self, ev: dict) -> dict | None:
@@ -74,11 +76,36 @@ class DB:
 
     def session(self, sid: str) -> dict | None:
         r = self.c.execute("SELECT * FROM sessions WHERE id=?", (sid,)).fetchone()
-        return dict(r) if r else None
+        return self._row(r) if r else None
+
+    @staticmethod
+    def _row(r) -> dict:
+        d = dict(r)
+        d["analysis"] = json.loads(d["analysis"]) if d.get("analysis") else None
+        return d
+
+    def visit(self, ip: str, gap=600) -> list[dict]:
+        """The current visit of one attacker: its connections without a long pause, oldest first."""
+        out = []
+        for r in self.c.execute("SELECT * FROM sessions WHERE src_ip=? ORDER BY last DESC LIMIT 200", (ip,)):
+            if out and out[-1]["started"] - r["last"] > gap:
+                break
+            out.append(self._row(r))
+        return out[::-1]
+
+    def events_of(self, sids: list[str]) -> list[dict]:
+        rows = self.c.execute(f"SELECT data FROM events WHERE session IN ({','.join('?' * len(sids))}) ORDER BY id",
+                              sids).fetchall()
+        return [json.loads(r["data"]) for r in rows]
+
+    def save_analysis(self, sids: list[str], analysis: dict):
+        data = json.dumps(analysis, ensure_ascii=False)
+        self.c.executemany("UPDATE sessions SET analysis=? WHERE id=?", [(data, s) for s in sids])
+        self.c.commit()
 
     def sessions(self, limit=150) -> list[dict]:
         rows = self.c.execute("SELECT * FROM sessions ORDER BY last DESC LIMIT ?", (limit,)).fetchall()
-        return [dict(r) for r in rows]
+        return [self._row(r) for r in rows]
 
     def session_events(self, sid: str) -> list[dict]:
         rows = self.c.execute("SELECT data FROM events WHERE session=? ORDER BY id", (sid,)).fetchall()
