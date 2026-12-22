@@ -44,6 +44,8 @@ services:
     container_name: honeycam-dashboard
     restart: unless-stopped
     env_file: .env
+    environment:
+      SENSOR_IP: 172.30.0.10    # the honeypot may only use /ingest, /ai/shell and /control
     ports:
       - "127.0.0.1:5000:5000"   # dashboard: only reachable from this laptop
     volumes:

@@ -145,7 +145,10 @@ def _refresh():
         amber.on()
     else:
         amber.off()
-    red.value = int(any(s["logged_in"] for s in _open.values()) or now < _red_until)
+    if any(s["logged_in"] for s in _open.values()) or now < _red_until:
+        red.on()
+    else:
+        red.off()
     if oled.show(*_screen(now)):
         _publish()
 
@@ -254,7 +257,7 @@ def refused(ip: str, proto: str):
     if now - _refused_at.get(ip, 0) >= REFUSED_EVERY:
         _refused_at[ip] = now
         emit("connection_refused", src_ip=ip, proto=proto, total=_blocked[ip])
-    _refresh()
+        _refresh()
 
 
 def on_block(hook: Callable[[str], int]):

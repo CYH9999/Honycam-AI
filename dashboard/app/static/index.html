@@ -3,72 +3,14 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>HoneyCam AI · Live</title>
-<style>
-  :root {
-    --bg:#0e1115; --panel:#151a20; --line:#242b34; --text:#d5dae0; --muted:#8792a0;
-    --green:#3fb950; --amber:#e3a33b; --red:#f2564b; --blue:#5a9be6;
-    --mono: ui-monospace, "Cascadia Mono", Consolas, "Liberation Mono", monospace;
-  }
-  * { box-sizing:border-box; }
-  body { margin:0; background:var(--bg); color:var(--text); font:14px/1.45 "Segoe UI", system-ui, sans-serif; }
-  header { display:flex; align-items:center; gap:14px; padding:12px 20px; border-bottom:1px solid var(--line); }
-  header h1 { font-size:16px; margin:0 12px 0 0; font-weight:600; letter-spacing:.2px; }
-  header h1 span { color:var(--amber); }
-  .pill { font-size:12px; padding:3px 10px; border:1px solid var(--line); border-radius:999px; color:var(--muted); white-space:nowrap; }
-  .pill.ok { color:var(--green); border-color:#2a4d33; }
-  .pill.bad { color:var(--red); border-color:#5a2a27; }
-  .pill.warn { color:var(--amber); border-color:#5a4523; }
-  .spacer { flex:1; }
-  button { background:#1d232b; color:var(--text); border:1px solid var(--line); padding:6px 12px; border-radius:6px; cursor:pointer; font:inherit; font-size:13px; }
-  button:hover { border-color:#3a4450; }
-  button.on { color:var(--green); border-color:#2a4d33; }
-
-  .stats { display:grid; grid-template-columns:repeat(7, 1fr); gap:1px; background:var(--line); border-bottom:1px solid var(--line); }
-  .stat { background:var(--bg); padding:12px 20px; }
-  .stat b { display:block; font:600 22px var(--mono); }
-  .stat small { color:var(--muted); font-size:12px; }
-  .stat.hot b { color:var(--red); }
-
-  main { display:grid; grid-template-columns: 430px 1fr; height: calc(100vh - 140px); }
-  .col { display:flex; flex-direction:column; min-height:0; }
-  .col + .col { border-left:1px solid var(--line); }
-  .head { display:flex; align-items:center; gap:10px; padding:10px 16px; border-bottom:1px solid var(--line); color:var(--muted); font-size:12px; text-transform:uppercase; letter-spacing:.6px; }
-  .head label { text-transform:none; letter-spacing:0; margin-left:auto; display:flex; gap:6px; align-items:center; cursor:pointer; }
-  .scroll { overflow:auto; flex:1; min-height:0; }
-
-  .sess { display:grid; grid-template-columns: 12px 58px 1fr auto; gap:8px; align-items:center; padding:9px 16px; border-bottom:1px solid #1a2028; cursor:pointer; }
-  .sess:hover { background:#131920; }
-  .sess.sel { background:#18212b; box-shadow: inset 3px 0 0 var(--blue); }
-  .dot { width:8px; height:8px; border-radius:50%; background:#3a4350; }
-  .dot.live { background:var(--green); box-shadow:0 0 0 3px rgba(63,185,80,.15); }
-  .proto { font:600 11px var(--mono); padding:2px 6px; border-radius:4px; text-align:center; background:#1e252e; color:var(--muted); }
-  .proto.ssh { color:#7fb7f0; } .proto.telnet { color:#e3a33b; } .proto.http { color:#b392f0; }
-  .ip { font-family:var(--mono); font-size:13px; }
-  .sub { color:var(--muted); font-size:12px; }
-  .sub .cred { font-family:var(--mono); color:var(--red); }
-  .meta { text-align:right; color:var(--muted); font-size:12px; font-family:var(--mono); }
-
-  .term { font:13px/1.5 var(--mono); padding:14px 18px; white-space:pre-wrap; word-break:break-word; }
-  .term .sys { color:var(--muted); }
-  .term .ok { color:var(--green); } .term .bad { color:var(--red); }
-  .term .cmd { color:#f0f3f6; } .term .cmd::before { content:"# "; color:var(--amber); }
-  .term .out { color:#aab4bf; }
-  .term .t { color:#56606c; font-size:11px; }
-  .term .req { color:#b392f0; }
-  .eng { font-size:10px; padding:0 5px; border-radius:3px; margin-left:6px; vertical-align:1px; }
-  .eng.ai { color:#0e1115; background:#b392f0; } .eng.fb { color:var(--muted); border:1px solid var(--line); }
-  .empty { color:var(--muted); padding:30px 18px; font-size:13px; }
-
-  .feed { height:150px; border-top:1px solid var(--line); overflow:auto; font:12px/1.6 var(--mono); padding:6px 16px; color:var(--muted); }
-  .feed .r { color:var(--red); } .feed .a { color:var(--amber); } .feed .g { color:var(--green); }
-
-  #flash { position:fixed; inset:0 0 auto 0; padding:10px; text-align:center; font-weight:600; background:var(--red); color:#fff; transform:translateY(-100%); transition:transform .25s; z-index:9; }
-  #flash.show { transform:none; }
-</style>
+<title>HoneyCam AI</title>
+<link rel="icon" href="data:,">
+<link rel="stylesheet" href="/static/style.css">
+<script type="importmap" nonce="{{NONCE}}">
+{ "imports": { "three": "/static/vendor/three.module.js", "three/addons/": "/static/vendor/" } }
+</script>
 </head>
 <body>
-<div id="flash"></div>
 <header>
   <h1>HoneyCam <span>AI</span></h1>
   <span id="pSensor" class="pill">sensor: …</span>
@@ -78,187 +20,64 @@
   <span id="pWs" class="pill">dashboard: connecting</span>
   <span class="spacer"></span>
   <button id="bSound" title="Browsers block sound until you click once">Enable sound</button>
+  <div class="menu">
+    <button id="bMenu" aria-haspopup="true" aria-expanded="false" aria-controls="menu">Menu</button>
+    <div id="menu" role="menu" hidden>
+      <button role="menuitem" id="mSessions">Sessions</button>
+      <button role="menuitem" id="mUnblock">Unblock all</button>
+      <button role="menuitem" id="mReset">Reset demo</button>
+    </div>
+  </div>
 </header>
 
-<section class="stats">
-  <div class="stat"><b id="sSessions">0</b><small>Sessions</small></div>
-  <div class="stat"><b id="sIps">0</b><small>Unique IPs</small></div>
-  <div class="stat"><b id="sAttempts">0</b><small>Login attempts</small></div>
-  <div class="stat hot"><b id="sSuccess">0</b><small>Successful logins</small></div>
-  <div class="stat"><b id="sCmds">0</b><small>Commands</small></div>
-  <div class="stat hot"><b id="sDl">0</b><small>Download attempts</small></div>
-  <div class="stat"><b id="sHttp">0</b><small>HTTP requests</small></div>
-</section>
-
 <main>
-  <div class="col">
-    <div class="head">Sessions <label><input type="checkbox" id="follow" checked> follow newest</label></div>
-    <div class="scroll" id="list"><div class="empty">No connections yet. Waiting for the first attacker…</div></div>
-  </div>
-  <div class="col">
-    <div class="head"><span id="detailTitle" style="text-transform:none;letter-spacing:0">Session</span></div>
-    <div class="scroll"><div class="term" id="term"><div class="empty">Select a session to watch it live.</div></div></div>
-    <div class="feed" id="feed"></div>
-  </div>
+  <section id="stage" aria-label="Virtual Raspberry Pi">
+    <div id="flash" role="status"></div>
+    <div id="tip" hidden></div>
+    <div id="offline" hidden>Sensor offline: the board shows no live state</div>
+    <div class="actions">
+      <button id="bBlock" class="danger">Block attacker</button>
+      <button id="bView">Reset view</button>
+    </div>
+  </section>
+  <section class="right">
+    <div class="card term-card">
+      <div class="head"><h2>Attacker terminal</h2><span id="who" class="who"></span><button id="bFollow" hidden>Follow live</button></div>
+      <div class="scroll" id="termBox" tabindex="0" aria-label="Attacker terminal"><div class="term" id="term"></div></div>
+    </div>
+    <div class="card verdict" id="verdict"></div>
+  </section>
 </main>
 
-<script>
-const $ = id => document.getElementById(id);
-const sessions = new Map();          // id -> session row (from the database)
-let selected = null;
-let soundOn = false, actx = null;
+<footer>
+  <ol id="stages" aria-label="Attack stages">
+    <li data-s="connected"><b>Connected</b><small></small></li>
+    <li data-s="login"><b>Logged in</b><small></small></li>
+    <li data-s="commands"><b>Commands</b><small></small></li>
+    <li data-s="analysed"><b>Analysed</b><small></small></li>
+    <li data-s="blocked"><b>Blocked</b><small></small></li>
+  </ol>
+  <dl class="counters">
+    <div><dd id="cSessions">0</dd><dt>Sessions</dt></div>
+    <div><dd id="cLogins">0</dd><dt>Login attempts</dt></div>
+    <div><dd id="cCmds">0</dd><dt>Commands</dt></div>
+    <div><dd id="cDl">0</dd><dt>Download attempts</dt></div>
+  </dl>
+</footer>
 
-const esc = s => String(s ?? "").replace(/[&<>"]/g, c => ({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;"}[c]));
-const clean = s => String(s ?? "").replace(/\x1b\[[0-9;]*[A-Za-z]/g, "");
-const hhmmss = ts => new Date(ts * 1000).toLocaleTimeString([], {hour12:false});
-const ago = ts => { const s = Math.max(0, Math.round(Date.now()/1000 - ts)); return s < 60 ? s + "s" : s < 3600 ? Math.round(s/60) + "m" : Math.round(s/3600) + "h"; };
+<aside id="drawer" aria-label="Sessions and events" inert>
+  <div class="head"><h2>Sessions</h2><label><input type="checkbox" id="follow" checked> follow newest</label><button id="bClose">Close</button></div>
+  <div class="stats" id="allStats"></div>
+  <div class="scroll" id="list"></div>
+  <div class="head"><h2>Event feed</h2></div>
+  <div class="feed" id="feed"></div>
+</aside>
 
-// ------------------------------------------------------------------ sound
-function beep(freq, dur, when, vol = 0.18) {
-  const o = actx.createOscillator(), g = actx.createGain();
-  o.type = "square"; o.frequency.value = freq;
-  g.gain.setValueAtTime(vol, actx.currentTime + when);
-  g.gain.exponentialRampToValueAtTime(0.0001, actx.currentTime + when + dur);
-  o.connect(g).connect(actx.destination);
-  o.start(actx.currentTime + when); o.stop(actx.currentTime + when + dur + 0.02);
-}
-function alarm(kind) {
-  if (kind === "login_success") flash("Attacker logged in!");
-  if (!soundOn || !actx) return;
-  if (kind === "login_success") { for (let i = 0; i < 4; i++) { beep(1180, .14, i * .22); beep(880, .14, i * .22 + .11); } }
-  else if (kind === "download") { beep(660, .18, 0); beep(660, .18, .28); }
-  else if (kind === "brute_force") { beep(330, .25, 0); beep(330, .25, .35); }
-  else if (kind === "new_ip") { beep(740, .12, 0, .1); }
-}
-$("bSound").onclick = () => {
-  if (!actx) actx = new (window.AudioContext || window.webkitAudioContext)();
-  soundOn = !soundOn;
-  $("bSound").textContent = soundOn ? "Sound on" : "Enable sound";
-  $("bSound").classList.toggle("on", soundOn);
-  if (soundOn) beep(740, .1, 0, .08);
-};
-function flash(text) {
-  const f = $("flash"); f.textContent = text; f.classList.add("show");
-  clearTimeout(flash.t); flash.t = setTimeout(() => f.classList.remove("show"), 4000);
-}
-
-// ------------------------------------------------------------------ rendering
-function renderStats(s) {
-  if (!s) return;
-  $("sSessions").textContent = s.sessions; $("sIps").textContent = s.unique_ips;
-  $("sAttempts").textContent = s.login_attempts; $("sSuccess").textContent = s.successful_logins;
-  $("sCmds").textContent = s.commands; $("sDl").textContent = s.downloads; $("sHttp").textContent = s.http_requests;
-}
-function pill(el, cls, text) { el.className = "pill " + cls; el.textContent = text; }
-function renderSensor(s) {
-  if (!s) return;
-  pill($("pSensor"), s.online ? "ok" : "bad", s.online ? "sensor: online" : "sensor: offline");
-  if (s.egress_blocked === true) pill($("pEgress"), "ok", "egress: blocked ✓");
-  else if (s.egress_blocked === false) pill($("pEgress"), "bad", "egress: OPEN");
-}
-function renderTg(t) {
-  if (!t) return;
-  const m = { ok:["ok","telegram: on"], not_configured:["warn","telegram: no token"],
-              waiting_for_chat:["warn","telegram: message your bot"], error:["bad","telegram: error"],
-              offline:["warn","telegram: offline (VPN?)"] }[t.state];
-  pill($("pTg"), m[0], m[1] + (t.queued ? ` · ${t.queued} waiting` : ""));
-  $("pTg").title = t.error || "";
-}
-function renderAi(a) {
-  if (!a) return;
-  const m = { ok:["ok", `ai: on (${a.model})`], no_key:["warn","ai: no key"], off:["warn","ai: off"],
-              error:["bad","ai: error → static replies"] }[a.state];
-  pill($("pAi"), m[0], m[1]); $("pAi").title = a.error || "";
-}
-function isLive(s) { return !s.ended && (s.proto !== "http" || Date.now()/1000 - s.last < 900); }
-
-function renderList() {
-  const rows = [...sessions.values()].sort((a, b) => b.last - a.last);
-  if (!rows.length) return;
-  $("list").innerHTML = rows.map(s => {
-    const cred = s.success ? `<span class="cred">${esc(s.username)}:${esc(s.password)}</span>`
-               : (s.login_attempts ? `${s.login_attempts} failed login${s.login_attempts > 1 ? "s" : ""}` : "no login");
-    return `<div class="sess ${s.id === selected ? "sel" : ""}" data-id="${esc(s.id)}">
-      <span class="dot ${isLive(s) ? "live" : ""}"></span>
-      <span class="proto ${esc(s.proto)}">${esc(s.proto)}</span>
-      <div><div class="ip">${esc(s.src_ip)}</div><div class="sub">${cred}</div></div>
-      <div class="meta">${s.commands} cmd<br>${ago(s.last)} ago</div></div>`;
-  }).join("");
-}
-$("list").onclick = e => { const r = e.target.closest(".sess"); if (r) { $("follow").checked = false; select(r.dataset.id); } };
-
-function line(ev) {
-  const t = `<span class="t">${hhmmss(ev.ts)}</span> `;
-  switch (ev.type) {
-    case "session_start": return `<div class="sys">${t}connection from ${esc(ev.src_ip)}:${esc(ev.src_port)} (${esc(ev.proto)}) ${esc(ev.client || "")}</div>`;
-    case "login_attempt": return `<div class="${ev.success ? "ok" : "bad"}">${t}login ${esc(ev.username)} / ${esc(ev.password)} → ${ev.success ? "ACCEPTED" : "rejected"}</div>`;
-    case "command": {
-      const eng = (ev.engine || "").startsWith("ai") ? `<span class="eng ai">AI</span>` : ev.engine === "fallback" ? `<span class="eng fb" title="${esc(ev.ai_error)}">fallback</span>${ev.ai_error ? ` <span class="t">${esc(ev.ai_error)}</span>` : ""}` : "";
-      return `<div class="cmd">${esc(ev.command)} <span class="t">+${(ev.think_time ?? 0).toFixed(1)}s</span>${eng}</div>` +
-                           (ev.output ? `<div class="out">${esc(clean(ev.output)).replace(/\n$/, "")}</div>` : ""); }
-    case "http_request": return `<div class="req">${t}${esc(ev.method)} ${esc(ev.path)}</div>`;
-    case "session_end": return `<div class="sys">${t}session closed (${esc(ev.reason)}) after ${esc(ev.duration)}s</div>`;
-    default: return "";
-  }
-}
-async function select(id) {
-  selected = id; renderList();
-  const s = sessions.get(id);
-  $("detailTitle").textContent = s ? `${s.proto} · ${s.src_ip} · ${id}` : id;
-  $("term").innerHTML = `<div class="empty">loading…</div>`;
-  const r = await fetch(`/api/session/${encodeURIComponent(id)}`).then(r => r.json());
-  if (selected !== id) return;
-  $("term").innerHTML = r.events.map(line).join("") || `<div class="empty">no events</div>`;
-  scrollTerm();
-}
-function scrollTerm() { const sc = $("term").parentElement; sc.scrollTop = sc.scrollHeight; }
-
-function feed(ev) {
-  let cls = "", txt = "";
-  switch (ev.type) {
-    case "session_start": txt = `${ev.proto} connect ${ev.src_ip}`; break;
-    case "login_attempt": cls = ev.success ? "r" : ""; txt = `${ev.proto} login ${ev.username}/${ev.password} ${ev.success ? "OK" : "fail"} · ${ev.src_ip}`; break;
-    case "command": cls = "a"; txt = `${ev.src_ip} $ ${ev.command}`; break;
-    case "http_request": txt = `${ev.src_ip} ${ev.method} ${ev.path}`; break;
-    case "session_end": txt = `${ev.proto} closed ${ev.src_ip} (${ev.reason})`; break;
-    case "sensor_status": cls = "g"; txt = `sensor started · egress ${ev.egress_blocked ? "blocked" : "OPEN"}`; break;
-    default: return;
-  }
-  const f = $("feed"), d = document.createElement("div");
-  d.className = cls; d.textContent = `${hhmmss(ev.ts)}  ${txt}`;
-  f.appendChild(d);
-  while (f.children.length > 300) f.firstChild.remove();
-  f.scrollTop = f.scrollHeight;
-}
-
-// ------------------------------------------------------------------ live connection
-function connect() {
-  const ws = new WebSocket((location.protocol === "https:" ? "wss://" : "ws://") + location.host + "/ws");
-  ws.onopen = () => pill($("pWs"), "ok", "dashboard: live");
-  ws.onclose = () => { pill($("pWs"), "bad", "dashboard: reconnecting"); setTimeout(connect, 2000); };
-  ws.onmessage = m => {
-    const msg = JSON.parse(m.data);
-    if (msg.kind === "snapshot") {
-      sessions.clear(); msg.sessions.forEach(s => sessions.set(s.id, s));
-      renderStats(msg.stats); renderSensor(msg.sensor); renderTg(msg.telegram); renderAi(msg.ai);
-      $("feed").innerHTML = ""; msg.events.forEach(feed);
-      renderList();
-      if (selected) select(selected); else if (msg.sessions[0]) select(msg.sessions[0].id);
-    } else if (msg.kind === "sensor") {
-      renderSensor(msg.sensor); renderTg(msg.telegram); renderAi(msg.ai);
-    } else if (msg.kind === "event") {
-      const ev = msg.event;
-      if (msg.session) sessions.set(msg.session.id, msg.session);
-      renderStats(msg.stats); renderSensor(msg.sensor); renderTg(msg.telegram); renderAi(msg.ai); feed(ev);
-      if (ev.type === "session_start" && $("follow").checked) { select(ev.session); }
-      else if (ev.session && ev.session === selected) { $("term").querySelector(".empty")?.remove(); $("term").insertAdjacentHTML("beforeend", line(ev)); scrollTerm(); renderList(); }
-      else renderList();
-      if (msg.alarm) alarm(msg.alarm);
-    }
-  };
-}
-setInterval(renderList, 10000);
-connect();
-</script>
+<dialog id="confirm">
+  <h2>Reset demo?</h2>
+  <p>This deletes all recorded sessions and events and unblocks every address. The Telegram chat and the keys stay.</p>
+  <form method="dialog"><button value="no">Cancel</button><button value="yes" class="danger">Reset demo</button></form>
+</dialog>
+<script type="module" src="/static/app.js"></script>
 </body>
 </html>

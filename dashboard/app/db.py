@@ -84,6 +84,12 @@ class DB:
         rows = self.c.execute("SELECT data FROM events WHERE session=? ORDER BY id", (sid,)).fetchall()
         return [json.loads(r["data"]) for r in rows]
 
+    def attacker_events(self, ip: str, limit=300) -> list[dict]:
+        """Everything one IP did, over all its connections (oldest first)."""
+        rows = self.c.execute("SELECT data FROM events WHERE src_ip=? ORDER BY id DESC LIMIT ?",
+                              (ip, limit)).fetchall()
+        return [json.loads(r["data"]) for r in reversed(rows)]
+
     def recent_events(self, limit=150) -> list[dict]:
         rows = self.c.execute(
             "SELECT data FROM events WHERE type NOT IN ('heartbeat') ORDER BY id DESC LIMIT ?",

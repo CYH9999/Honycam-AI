@@ -22,6 +22,8 @@ DATA = os.environ.get("DATA_DIR", "/data")
 KEY_FILE = os.environ.get("INGEST_KEY_FILE", "/keys/ingest.key")
 STATIC = os.path.join(os.path.dirname(__file__), "static")
 OWN_HOSTS = {"127.0.0.1:5000", "localhost:5000"}
+SENSOR_IP = os.environ.get("SENSOR_IP", "")
+SENSOR_PATHS = {"/ingest", "/ai/shell", "/control"}
 NEW_IP_WINDOW = 600      # alert again for the same IP only after 10 min of silence
 BRUTE_THRESHOLD = 5      # failed logins from one IP in 10 min -> brute-force alert
 
@@ -218,8 +220,36 @@ async def h_session(request: web.Request):
     return web.json_response({"session": hub.db.session(sid), "events": hub.db.session_events(sid)})
 
 
+async def h_attacker(request: web.Request):
+    return web.json_response({"events": hub.db.attacker_events(request.match_info["ip"])})
+
+
+@web.middleware
+async def sensor_limits(request: web.Request, handler):
+    """The honeypot is the exposed machine: even if it were taken over, it must not
+    read the dashboard or use the operator buttons."""
+    if SENSOR_IP and request.remote == SENSOR_IP and request.path not in SENSOR_PATHS:
+        return web.Response(status=403)
+    return await handler(request)
+
+
 async def h_index(request):
-    return web.FileResponse(os.path.join(STATIC, "index.html"))
+    """The page, with a strict policy: only our own files may run, nothing from outside.
+    Attacker text is escaped in the page; this is the second safety net."""
+    with open(os.path.join(STATIC, "index.html"), encoding="utf-8") as f:
+        page = f.read()
+    nonce = secrets.token_urlsafe(16)
+    resp = web.Response(text=page.replace("{{NONCE}}", nonce), content_type="text/html")
+    resp.headers["Content-Security-Policy"] = (
+        f"default-src 'none'; script-src 'self' 'nonce-{nonce}'; style-src 'self' 'unsafe-inline'; "
+        "img-src 'self' data: blob:; connect-src 'self' ws://127.0.0.1:5000 ws://localhost:5000; "
+        "base-uri 'none'; form-action 'none'; frame-ancestors 'none'")
+    return resp
+
+
+async def no_stale_files(request, response):
+    response.headers["Cache-Control"] = "no-cache"
+    response.headers["X-Content-Type-Options"] = "nosniff"
 
 
 async def status_loop():
@@ -239,7 +269,7 @@ async def on_startup(app):
 def make_app():
     global hub
     hub = Hub()
-    app = web.Application(client_max_size=4 * 1024 * 1024)
+    app = web.Application(middlewares=[sensor_limits], client_max_size=4 * 1024 * 1024)
     app.add_routes([
         web.post("/ingest", h_ingest),
         web.post("/ai/shell", h_ai_shell),
@@ -247,10 +277,12 @@ def make_app():
         web.post("/api/{action:block|unblock|reset}", h_action),
         web.get("/ws", h_ws),
         web.get("/api/session/{sid}", h_session),
+        web.get("/api/attacker/{ip}", h_attacker),
         web.get("/", h_index),
         web.static("/static", STATIC),
     ])
     app.on_startup.append(on_startup)
+    app.on_response_prepare.append(no_stale_files)
     return app
 
 

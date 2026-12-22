@@ -24,6 +24,18 @@ def new_id(prefix: str) -> str:
     return f"{prefix}-{uuid.uuid4().hex[:12]}"
 
 
+def _clean(v):
+    """Attackers can send bytes that are not valid text (lone surrogates). They would break
+    the log file and the dashboard database, so they are replaced before anything else."""
+    if isinstance(v, str):
+        return v.encode("utf-8", "replace").decode("utf-8")
+    if isinstance(v, dict):
+        return {_clean(k): _clean(x) for k, x in v.items()}
+    if isinstance(v, (list, tuple)):
+        return [_clean(x) for x in v]
+    return v
+
+
 def emit(event_type: str, **fields) -> dict:
     """Record one event. Never raises: logging must not break the honeypot."""
     global _seq
@@ -33,10 +45,12 @@ def emit(event_type: str, **fields) -> dict:
         "ts": time.time(),
         "seq": _seq,
         "sensor": config.SENSOR_ID,
-        **fields,
+        **_clean(fields),
     }
     if event_type not in ("gpio", "heartbeat"):   # live state, not evidence
         _write_local(ev)
+    if event_type == "gpio" and _queue.qsize() > 1000:
+        return ev          # live state must never push out evidence; the heartbeat repeats it
     try:
         _queue.put_nowait(ev)
     except asyncio.QueueFull:
@@ -49,7 +63,7 @@ def _write_local(ev: dict):
         os.makedirs(os.path.dirname(config.LOCAL_LOG), exist_ok=True)
         with open(config.LOCAL_LOG, "a", encoding="utf-8") as f:
             f.write(json.dumps(ev, ensure_ascii=False) + "\n")
-    except OSError as e:
+    except (OSError, ValueError) as e:
         log.warning("local log write failed: %s", e)
 
 
