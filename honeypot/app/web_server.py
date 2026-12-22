@@ -19,6 +19,7 @@ log = logging.getLogger("web")
 
 WEB_DIR = os.path.join(os.path.dirname(__file__), "web")
 WEB_IDLE = 8    # HTTP has no clear end: a "web session" ends 8 s after its last sign of life
+KEEP_MAX = 600   # keep-alives alone hold a session this long; then the page loads again (a new, logged request)
 KEEPALIVE = "/keepalive"     # sent every 3 s by the open pages /live and /cloud
 MOBILE = re.compile(r"Android|iPhone|iPad|iPod|Mobile", re.I)
 
@@ -89,9 +90,15 @@ async def log_everything(request: web.Request, handler):
                 request.transport.abort()
             return web.Response(status=403)
         s = _web_sessions.get((ip, bool(MOBILE.search(request.headers.get("User-Agent", "")))))
+        if s and time.time() - s["last"] > KEEP_MAX:
+            s = None
         if s:
             s["alive"] = time.time()
         return web.Response(status=204 if s else 410, headers={"Server": "Boa/0.94.14rc21"})
+    # read the body first: a slow request must not outlive its own web session
+    body = ""
+    if not hardware.is_blocked(ip) and request.can_read_body and request.content_length and request.content_length < 65536:
+        body = (await request.read()).decode("utf-8", "replace")
     if hardware.is_blocked(ip):
         hardware.refused(ip, "http")
         if request.transport:
@@ -100,9 +107,6 @@ async def log_everything(request: web.Request, handler):
     ua = request.headers.get("User-Agent", "")
     sid = _web_session(ip, port, ua)
     request["sid"], request["ip"] = sid, ip
-    body = ""
-    if request.can_read_body and request.content_length and request.content_length < 65536:
-        body = (await request.read()).decode("utf-8", "replace")
     if request.path not in ("/login", "/cloud/login"):  # logins have their own, richer event
         emit("http_request", session=sid, proto="http", src_ip=ip, method=request.method,
              path=request.path_qs[:2000], user_agent=ua[:500], body=body[:2000])

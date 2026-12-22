@@ -15,6 +15,8 @@ export const PARTS = {
   breadboard: ["Breadboard"],
   cable:      ["Network cable", "one pulse = one real event"],
   attacker:   ["Attacker", "lab network 172.31.0.0/24"],
+  phone:      ["Attacker phone", "web browser on the camera page"],
+  wifi:       ["Wireless link", "one pulse = one real event"],
   sd:         ["SD card"], usb: ["USB ports"], usbc: ["USB-C power"], hdmi: ["Micro-HDMI"], audio: ["Audio jack"],
 };
 

@@ -25,7 +25,7 @@ log = logging.getLogger("analyst")
 SETTLE = 2.5            # wait for more connections of the same attacker before analysing
 SETTLE_MAX = 15.0
 LIVE_COMMANDS, LIVE_QUIET = 3, 4.0
-LLM_PER_MINUTE = 2      # small own budget: the free Groq limit is shared with the AI Shell
+LLM_PER_MINUTE = 3      # small own budget: the free Groq limit is shared with the AI Shell
 BOT_THINK, HUMAN_THINK = 0.5, 1.0
 
 SEVERITIES = ["Low", "Medium", "High", "Critical"]
@@ -98,7 +98,7 @@ def analyse_rules(sessions: list[dict], events: list[dict]) -> dict:
         tech("T1003.008", shadow, shadow["command"])
     if conf or token_read or token_used:
         e = conf or (token_read or token_used)[0]
-        tech("T1552.001", e, e.get("command") or f"cloud login as {e.get('username')}")
+        tech("T1552.001", e, e.get("command") or ("opened cloud.conf" if e["type"] == "honeytoken_read" else f"cloud login as {e.get('username')}"))
     silent = {s["proto"]: s for s in sessions
               if s["proto"] in ("ssh", "telnet") and not s["login_attempts"] and s.get("ended")}
     if scan:

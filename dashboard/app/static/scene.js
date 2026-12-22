@@ -80,7 +80,7 @@ export function createView(host, { onBlock, onHover }) {
   // ---------------------------------------------------------------- materials
   const M = {
     black: std(0x17181a, 0.55), chip: std(0x202225, 0.5), steel: std(0xa3a8ad, 0.36, 0.92), lid: std(0xb4b8bc, 0.42, 0.85),
-    gold: std(0xe0b04a, 0.3, 0.95), hole: std(0x08090a, 0.9), white: std(0xeceae4, 0.7), blue: std(0x2463b4, 0.5),
+    rim: std(0xc3c8cc, 0.28, 0.95), cavity: std(0x0b0c0e, 0.9, 0, { side: THREE.BackSide }), gold: std(0xe0b04a, 0.3, 0.95), hole: std(0x08090a, 0.9), white: std(0xeceae4, 0.7), blue: std(0x2463b4, 0.5),
     lead: std(0xaeb2b6, 0.35, 0.9), cable: std(0x59636d, 0.6), plug: std(0xb9c4cc, 0.25, 0, { transparent: true, opacity: 0.82 }),
   };
 
@@ -186,13 +186,31 @@ export function createView(host, { onBlock, onHover }) {
 
   // network and USB ports: the openings face the ATTACKER laptop side
   const PORT = new THREE.Vector3(wx(87.4), TOP + 0.62, wz(45.75));
-  add(rbox(2.14, 1.35, 1.6, 0.04), M.steel, wx(76.7), TOP + 0.675, wz(45.75), { part: "ethernet" });
-  add(box(0.02, 0.86, 1.2), M.hole, wx(87.42), TOP + 0.6, wz(45.75), { part: "ethernet", cast: false });
+  // One port: a hollow metal shell with a flared rim. holes = [z offset, y centre, width, height] seen from the opening side.
+  function port(py, front, len, h, w, holes, part) {
+    const x = wx(front), z = wz(py), T = 0.05, IN = 1.0, mid = x + T + IN / 2;       // IN = hollow depth
+    add(rbox(len - IN - T, h, w, 0.03), M.steel, x + T + IN + (len - IN - T) / 2, TOP + h / 2, z, { part });
+    add(box(IN, T, w), M.steel, mid, TOP + h - T / 2, z, { part }); add(box(IN, T, w), M.steel, mid, TOP + T / 2, z, { part });
+    for (const s of [-1, 1]) add(box(IN, h, T), M.steel, mid, TOP + h / 2, z + s * (w - T) / 2, { part });
+    const f = new THREE.Shape(), a = w / 2 + 0.035, b = h + 0.03;
+    f.moveTo(-a, 0.01); f.lineTo(a, 0.01); f.lineTo(a, b); f.lineTo(-a, b); f.closePath();
+    for (const pts of holes) { const o = new THREE.Path(); pts.forEach(([u, v], k) => o[k ? "lineTo" : "moveTo"](u, v)); o.closePath(); f.holes.push(o); }
+    const rim = add(new THREE.ExtrudeGeometry(f, { depth: T, bevelEnabled: true, bevelSize: 0.012, bevelThickness: 0.012, bevelSegments: 1 }), M.rim, x + T, TOP, z, { part }); rim.rotation.y = -Math.PI / 2;
+    add(box(IN - 0.02, h - 0.12, w - 0.12), M.cavity, mid + 0.02, TOP + h / 2, z, { cast: false, receive: false });      // dark inside
+  }
+  const rect = (u, v, w, h) => [[u - w / 2, v - h / 2], [u + w / 2, v - h / 2], [u + w / 2, v + h / 2], [u - w / 2, v + h / 2]];
+  const contacts = (n, step, w, len, x, y, z) => {                                  // gold contacts, one draw call
+    const c = new THREE.InstancedMesh(box(len, 0.02, w), M.gold, n), m = new THREE.Matrix4();
+    for (let i = 0; i < n; i++) c.setMatrixAt(i, m.makeTranslation(x, y, z + (i - (n - 1) / 2) * step)); scene.add(c);
+  };
+  port(45.75, 87.4, 2.14, 1.35, 1.6, [[[-0.6, 0.16], [-0.32, 0.16], [-0.32, 0.08], [0.32, 0.08], [0.32, 0.16], [0.6, 0.16], [0.6, 0.98], [-0.6, 0.98]]], "ethernet");
+  contacts(8, 0.1, 0.045, 0.55, wx(87.4) + 0.42, TOP + 0.84, wz(45.75));
   for (const [py, tongue] of [[27, M.blue], [9, M.black]]) {
-    add(rbox(1.75, 1.6, 1.42, 0.04), M.steel, wx(78.9), TOP + 0.8, wz(py), { part: "usb" });
+    port(py, 87.6, 1.75, 1.6, 1.42, [rect(0, 0.45, 1.2, 0.52), rect(0, 1.15, 1.2, 0.52)], "usb");
+    add(box(0.9, 0.14, 1.3), M.steel, wx(87.6) + 0.52, TOP + 0.8, wz(py), { cast: false });                 // wall between the two sockets
     for (const y of [0.45, 1.15]) {
-      add(box(0.02, 0.5, 1.2), M.hole, wx(87.66), TOP + y, wz(py), { cast: false });
-      add(box(0.03, 0.12, 0.95), tongue, wx(87.8), TOP + y + 0.08, wz(py), { cast: false });
+      add(box(0.8, 0.14, 1.0), tongue, wx(87.6) + 0.52, TOP + y + 0.1, wz(py), { cast: false });
+      contacts(4, 0.24, 0.11, 0.5, wx(87.6) + 0.42, TOP + y + 0.025, wz(py));
     }
   }
   for (const [px, py, w, d] of [[73, 45.75, 0.5, 0.9], [80, 42.6, 0.7, 0.07], [80, 48.9, 0.7, 0.07]]) add(box(w, 0.012, d), std(0x6f757a, 0.5, 0.8), wx(px), TOP + 1.352, wz(py), { cast: false });
@@ -275,14 +293,14 @@ export function createView(host, { onBlock, onHover }) {
   const glowTex = canvasTexture(128, 128, g => { const r = g.createRadialGradient(64, 64, 0, 64, 64, 64); r.addColorStop(0, "rgba(255,255,255,1)"); r.addColorStop(0.25, "rgba(255,255,255,.45)"); r.addColorStop(1, "rgba(255,255,255,0)"); g.fillStyle = r; g.fillRect(0, 0, 128, 128); });
   const glow = (color, size) => { const s = new THREE.Sprite(new THREE.SpriteMaterial({ map: glowTex, color, transparent: true, opacity: 0, depthWrite: false, blending: THREE.AdditiveBlending, toneMapped: false })); s.scale.setScalar(size); scene.add(s); return s; };
   for (const [part, pin, hdr, x, color, wireColor, lift] of [
-    ["green", 17, 11, 1.1, 0x35d05a, 0x2f9e4f, 0.75], ["amber", 27, 13, 0.1, 0xffa21f, 0xe08a1e, 0.95], ["red", 22, 15, -0.9, 0xff3226, 0xc7342b, 1.15]]) {
+    ["green", 17, 11, 1.1, 0x35d05a, 0x2f9e4f, 0.75], ["amber", 27, 13, 0.1, 0xff8a00, 0xe08a1e, 0.95], ["red", 22, 15, -0.9, 0xff3226, 0xc7342b, 1.15]]) {
     const a = col(x), k = a - PITCH, cx = a - PITCH / 2, y = S + 0.42, z = ROW[1];
     const mat = new THREE.MeshPhysicalMaterial({ color: new THREE.Color(color).multiplyScalar(0.3), roughness: 0.22, clearcoat: 0.6, transparent: true, opacity: 0.9, emissive: color, emissiveIntensity: 0 });
     add(bodyGeo, mat, cx, y, z, { part });
     const leg = new THREE.CylinderGeometry(0.028, 0.028, 0.5, 6);
     add(leg, M.lead, a, y - 0.2, z); add(leg, M.lead, k, y - 0.2, z);
-    const light = new THREE.PointLight(color, 0, 5, 1.8); light.position.set(cx, y + 0.9, z + 0.3); scene.add(light);
-    const halo = glow(color, 2.6); halo.position.set(cx, y + 0.5, z);
+    const light = new THREE.PointLight(color, 0, 3.2, 2); light.position.set(cx, y + 0.9, z + 0.3); scene.add(light);
+    const halo = glow(color, 1.9); halo.position.set(cx, y + 0.5, z);
     leds[pin] = { mat, light, halo, level: 0, target: 0 };
     jumper(hdr, wireColor, a, ROW[3], lift);
     // 330 ohm resistor from the cathode column to the ground rail
@@ -359,10 +377,30 @@ export function createView(host, { onBlock, onHover }) {
   LT.updateMatrixWorld(true);
   const J = LT.localToWorld(V(1.95, 0.13, 0.55)), Jo = LT.localToWorld(V(2.7, 0.13, 0.55));
   const cable = new THREE.CatmullRomCurve3([J, Jo, V(-4.95, FLOOR + 0.1, 1.3), V(-4.95, FLOOR + 0.1, -0.2), V(-5.7, 0.35, -1.7), V(PORT.x - 0.75, PORT.y, PORT.z), V(PORT.x + 0.1, PORT.y, PORT.z)], false, "centripetal");
-  add(new THREE.TubeGeometry(cable, 120, 0.095, 10), M.cable, 0, 0, 0, { part: "cable" });
-  add(rbox(0.75, 0.55, 0.72, 0.04), M.plug, PORT.x - 0.22, PORT.y - 0.03, PORT.z, { part: "cable" });
-  { const p = add(rbox(0.5, 0.16, 0.45, 0.03), M.plug, 0, 0, 0, { part: "cable" }); p.position.copy(J).lerp(Jo, 0.3); p.quaternion.copy(LT.quaternion); }
+  const CB = new THREE.Group(); scene.add(CB);
+  add(new THREE.TubeGeometry(cable, 120, 0.095, 10), M.cable, 0, 0, 0, { parent: CB, part: "cable" });
+  add(rbox(0.75, 0.55, 0.72, 0.04), M.plug, PORT.x - 0.22, PORT.y - 0.03, PORT.z, { parent: CB, part: "cable" });
+  { const p = add(rbox(0.5, 0.16, 0.45, 0.03), M.plug, 0, 0, 0, { parent: CB, part: "cable" }); p.position.copy(J).lerp(Jo, 0.3); p.quaternion.copy(LT.quaternion); }
   const linkLed = add(box(0.03, 0.1, 0.14), new THREE.MeshBasicMaterial({ color: 0x223325 }), wx(87.6), TOP + 1.18, wz(45.75) + 0.5, { cast: false });
+
+  // ---------------------------------------------------------------- attacker phone + wireless link (only for a mobile browser)
+  const PH = new THREE.Group(); PH.position.set(-7.9, FLOOR, 1.5); PH.rotation.y = 0.12; PH.visible = false; scene.add(PH);
+  const slab = new THREE.Group(); slab.position.set(0, 0.16, 0.5); slab.rotation.x = -0.5; PH.add(slab);
+  add(rbox(2.7, 4.7, 0.24, 0.11, 4), std(0x4a4f55, 0.3, 0.8), 0, 2.35, 0, { parent: slab, part: "phone" });
+  add(rbox(2.6, 4.6, 0.04, 0.02), std(0x08090a, 0.25), 0, 2.35, 0.115, { parent: slab, part: "phone", cast: false });
+  add(box(0.05, 0.5, 0.1), M.black, 1.37, 3.3, 0, { parent: slab }); add(box(0.05, 0.8, 0.1), M.black, -1.37, 3.2, 0, { parent: slab });
+  const phoneCanvas = document.createElement("canvas"); phoneCanvas.width = 560; phoneCanvas.height = 1000;
+  const phoneTex = new THREE.CanvasTexture(phoneCanvas); phoneTex.colorSpace = THREE.SRGBColorSpace; phoneTex.anisotropy = 8;
+  add(new THREE.PlaneGeometry(2.46, 4.39), new THREE.MeshBasicMaterial({ map: phoneTex, toneMapped: false }), 0, 2.35, 0.138, { parent: slab, part: "phone", cast: false, receive: false });
+  add(rbox(1.7, 0.16, 1.5, 0.05), M.black, 0, 0.08, 0.1, { parent: PH });                                      // stand
+  const leg = add(rbox(0.9, 2.6, 0.12, 0.04), M.black, 0, 1.15, -0.95, { parent: PH }); leg.rotation.x = 0.12;
+  PH.updateMatrixWorld(true);
+  const air = new THREE.QuadraticBezierCurve3(slab.localToWorld(V(1.2, 4.3, 0)), V(-5.9, 5.0, -2.2), V(PORT.x - 0.12, PORT.y, PORT.z));
+  const dashes = new THREE.InstancedMesh(new THREE.CapsuleGeometry(0.055, 0.2, 4, 8), new THREE.MeshBasicMaterial({ color: 0x7cc0ff, toneMapped: false }), 13);
+  { const m = new THREE.Matrix4(), q = new THREE.Quaternion(), one = V(1, 1, 1), y = V(0, 1, 0);
+    for (let i = 0; i < 13; i++) { const t = (i + 0.5) / 13; dashes.setMatrixAt(i, m.compose(air.getPointAt(t), q.setFromUnitVectors(y, air.getTangentAt(t)), one)); } }
+  dashes.userData.part = "wifi"; dashes.visible = false; pickables.push(dashes); scene.add(dashes);
+  let link = cable;                                                                 // the way the pulses travel
 
   // pulses on the cable: a fixed pool, so a fast bot cannot slow the page
   const pulses = Array.from({ length: 12 }, () => {
@@ -378,7 +416,7 @@ export function createView(host, { onBlock, onHover }) {
   let shieldT = -1;
 
   // ---------------------------------------------------------------- camera movement
-  const HOME = V(-1.75, 0.35, -0.55), HOME_DIR = V(0.05, 1.02, 1).normalize();
+  const HOME = V(-1.5, 0.35, -0.55), HOME_DIR = V(-0.24, 1.0, 1).normalize();
   const FOCUS = V(2.3, 1.0, 1.9), FOCUS_DIR = V(-0.1, 0.98, 1).normalize();
   let homePos = V(), dragging = false, touched = -1e9, userMoved = false, tween = null;
   const reduced = matchMedia("(prefers-reduced-motion: reduce)").matches;
@@ -406,7 +444,7 @@ export function createView(host, { onBlock, onHover }) {
   const ray = new THREE.Raycaster(), mouse = new THREE.Vector2(9, 9); let mouseDirty = false, down = null, hovered = null;
   const el = renderer.domElement;
   const place = e => { const r = el.getBoundingClientRect(); mouse.set((e.clientX - r.left) / r.width * 2 - 1, 1 - (e.clientY - r.top) / r.height * 2); return [e.clientX - r.left, e.clientY - r.top]; };
-  function hit() { ray.setFromCamera(mouse, camera); const h = ray.intersectObjects(pickables, false)[0]; return h ? h.object.userData.part : null; }
+  function hit() { ray.setFromCamera(mouse, camera); const h = ray.intersectObjects(pickables, false).find(h => { for (let o = h.object; o; o = o.parent) if (!o.visible) return false; return true; }); return h ? h.object.userData.part : null; }
   let mouseXY = [0, 0];
   el.addEventListener("pointermove", e => { mouseXY = place(e); mouseDirty = true; wake(); });
   el.addEventListener("pointerleave", () => { hovered = null; onHover(null); el.style.cursor = "grab"; });
@@ -422,13 +460,20 @@ export function createView(host, { onBlock, onHover }) {
   let state = null, capTarget = capUp, activeUntil = 0;
   function wake(ms = 250) { activeUntil = Math.max(activeUntil, performance.now() + ms); start(); }
   function oled(lines) { drawOled(oledCanvas, lines); oledTex.needsUpdate = true; }
-  function laptop(a) {
-    const g = lapCanvas.getContext("2d"), w = 768, h = 496;
+  function attacker(a) {
+    const phone = !!a?.mobile;
+    if (phone !== PH.visible) {
+      PH.visible = dashes.visible = phone; LT.visible = CB.visible = !phone; link = phone ? air : cable;
+      for (const p of pulses) { p.t = -1; p.m.visible = p.g.visible = false; }
+      renderer.shadowMap.needsUpdate = true;
+    }
+    const cv = phone ? phoneCanvas : lapCanvas, g = cv.getContext("2d"), w = cv.width, h = cv.height, k = phone ? 0.8 : 1, y = phone ? 150 : 0;
     g.fillStyle = "#0c0f12"; g.fillRect(0, 0, w, h); g.textAlign = "center"; g.textBaseline = "middle";
-    g.fillStyle = a?.blocked ? "#ff6156" : "#e9edf1"; g.font = "700 122px 'Segoe UI', sans-serif"; g.fillText("ATTACKER", w / 2, 160);
-    g.fillStyle = a ? "#ffb347" : "#7d8791"; g.font = "600 82px Consolas, monospace"; g.fillText(a ? a.ip : "not connected", w / 2, 300, 720);
-    if (a) { g.fillStyle = "#aab4bf"; g.font = "600 60px Consolas, monospace"; g.fillText(a.blocked ? "BLOCKED" : a.proto.toUpperCase(), w / 2, 405); }
-    lapTex.needsUpdate = true; linkLed.material.color.set(a && !a.blocked ? 0x49e06d : 0x223325); wake();
+    if (phone) { g.fillStyle = "#30363c"; g.beginPath(); g.roundRect(w / 2 - 70, 26, 140, 26, 13); g.fill(); g.fillRect(w / 2 - 90, h - 34, 180, 8); }
+    g.fillStyle = a?.blocked ? "#ff6156" : "#e9edf1"; g.font = `700 ${122 * k}px 'Segoe UI', sans-serif`; g.fillText("ATTACKER", w / 2, 160 + y, w - 24);
+    g.fillStyle = a ? "#ffb347" : "#7d8791"; g.font = `600 ${phone ? 90 : 82}px Consolas, monospace`; g.fillText(a ? a.ip : "not connected", w / 2, 300 + y, w - 40);
+    if (a) { g.fillStyle = "#aab4bf"; g.font = "600 60px Consolas, monospace"; g.fillText(a.blocked ? "BLOCKED" : phone ? "WEB" : a.proto.toUpperCase(), w / 2, 405 + y); }
+    (phone ? phoneTex : lapTex).needsUpdate = true; linkLed.material.color.set(a && !a.blocked && !phone ? 0x49e06d : 0x223325); wake();
   }
   function setState(s) {
     const old = state?.pins || {}; state = s;
@@ -478,7 +523,7 @@ export function createView(host, { onBlock, onHover }) {
 
     for (const pin in leds) {
       const l = leds[pin]; if (l.level !== l.target) { l.level += Math.sign(l.target - l.level) * Math.min(Math.abs(l.target - l.level), dt * 14); busy = true; }
-      l.mat.emissiveIntensity = l.level * 1.25; l.light.intensity = l.level * 7; l.halo.material.opacity = l.level * 0.4;
+      l.mat.emissiveIntensity = l.level * 1.05; l.light.intensity = l.level * 1.1; l.halo.material.opacity = l.level * 0.2;
     }
     if (Math.abs(cap.position.y - capTarget) > 0.001) { cap.position.y += (capTarget - cap.position.y) * Math.min(1, dt * 22); capMat.emissiveIntensity = 0.08 + (capUp - cap.position.y) * 2; renderer.shadowMap.needsUpdate = true; busy = true; }
     for (const r of rings) if (r.t < 1) { r.t = Math.min(1, r.t + dt / 0.7); r.m.visible = r.t < 1; r.m.scale.setScalar(1 + r.t * 1.5); r.m.position.y = S + 1 + r.t * 0.8; r.m.material.opacity = (1 - r.t) * 0.9; busy = true; }
@@ -486,7 +531,7 @@ export function createView(host, { onBlock, onHover }) {
       p.t += dt / 0.85; const stop = p.t >= p.end;
       if (stop && (p.end === 1 || p.t > p.end + 0.35)) { p.t = -1; p.m.visible = p.g.visible = false; }
       else {
-        cable.getPointAt(Math.min(p.t, p.end), p.m.position); p.g.position.copy(p.m.position); p.m.visible = p.g.visible = true;
+        link.getPointAt(Math.min(p.t, p.end), p.m.position); p.g.position.copy(p.m.position); p.m.visible = p.g.visible = true;
         p.g.scale.setScalar(stop ? 1.5 + (p.t - p.end) * 7 : 1.5); p.g.material.opacity = stop ? 0.85 * (1 - (p.t - p.end) / 0.35) : 0.85;
       } busy = true;
     }
@@ -517,8 +562,8 @@ export function createView(host, { onBlock, onHover }) {
     if (!userMoved && !tween) goHome(); wake();
   }).observe(host);
   renderer.shadowMap.needsUpdate = true;
-  oled([]); laptop(null);
+  oled([]); attacker(null);
 
-  return { setState, pulse, shield, setAttacker: laptop, stats, renderer,
+  return { setState, pulse, shield, setAttacker: attacker, stats, renderer,
     resetView() { userMoved = false; touched = -1e9; clearTimeout(back); moveTo(homePos, HOME, reduced ? 1 : 700); } };
 }

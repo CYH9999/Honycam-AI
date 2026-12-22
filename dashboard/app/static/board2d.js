@@ -7,9 +7,9 @@ const COLORS = { login: "#ffb347", command: "#5aa9ff", http: "#e8edf2", refused:
 export function createView(host, { onBlock, onHover }) {
   host.insertAdjacentHTML("beforeend", `
   <svg class="board2d" viewBox="0 0 900 640" role="img" aria-label="Virtual Raspberry Pi with live LEDs, buzzer, display and block button">
-    <g data-part="attacker"><rect x="30" y="230" width="190" height="125" rx="8" fill="#0c0f12" stroke="#59636d" stroke-width="6"/>
+    <g data-part="attacker"><rect id="v2scr" x="30" y="230" width="190" height="125" rx="8" fill="#0c0f12" stroke="#59636d" stroke-width="6"/>
       <text x="125" y="280" class="b" fill="#e9edf1">ATTACKER</text><text id="v2ip" x="125" y="315" class="m" fill="#7d8791">not connected</text>
-      <rect x="15" y="358" width="220" height="14" rx="6" fill="#3a3e43"/></g>
+      <rect id="v2base" x="15" y="358" width="220" height="14" rx="6" fill="#3a3e43"/></g>
     <path id="v2cable" d="M235 365 C 290 365 270 170 350 170" fill="none" stroke="#59636d" stroke-width="8"/>
     <g data-part="board"><rect x="350" y="40" width="500" height="250" rx="16" fill="#17643a"/>
       <text x="610" y="105" class="b" fill="#e9f1e9">Virtual Raspberry Pi</text>
@@ -27,7 +27,7 @@ export function createView(host, { onBlock, onHover }) {
       ${[0, 1, 2, 3].map(i => `<text id="v2o${i}" x="755" y="${440 + i * 26}" class="m" fill="${i ? "#d6ecff" : "#ffd977"}"></text>`).join("")}</g>
     <circle id="v2pulse" r="9" visibility="hidden"/>
   </svg>`);
-  const $ = id => host.querySelector("#" + id), svg = host.querySelector("svg.board2d"), cable = $("v2cable"), len = cable.getTotalLength();
+  const $ = id => host.querySelector("#" + id), svg = host.querySelector("svg.board2d"), cable = $("v2cable"); let len = cable.getTotalLength();
   const pinX = n => 482 + (19 - Math.floor((n - 1) / 2)) * 17.7;
   for (const [n, x, y, c] of [[22, 355, 420, "#3f78c9"], [18, 455, 441, "#8a8f95"], [15, 515, 455, "#c7342b"], [13, 565, 455, "#e08a1e"], [11, 615, 455, "#2f9e4f"], [6, 690, 410, "#222428"], [5, 725, 410, "#e9ecef"], [3, 755, 410, "#e3c23a"], [1, 790, 410, "#d23b30"]]) {
     const p = document.createElementNS(NS, "path"); p.setAttribute("d", `M${pinX(n)} 276 C ${pinX(n)} 340 ${x} 340 ${x} ${y}`); p.setAttribute("stroke", c); $("v2wires").appendChild(p);
@@ -46,7 +46,11 @@ export function createView(host, { onBlock, onHover }) {
       $("v2cap").setAttribute("r", p[25] === 0 ? 34 : 42);
       for (let i = 0; i < 4; i++) { const t = $("v2o" + i), v = s?.display?.[i] || ""; t.textContent = v; if (v.length > 16) { t.setAttribute("textLength", 176); t.setAttribute("lengthAdjust", "spacingAndGlyphs"); } else t.removeAttribute("textLength"); }
     },
-    setAttacker(a) { $("v2ip").textContent = a ? a.ip : "not connected"; $("v2ip").setAttribute("fill", a?.blocked ? "#ff6156" : a ? "#ffb347" : "#7d8791"); },
+    setAttacker(a) { $("v2ip").textContent = a ? a.ip : "not connected"; $("v2ip").setAttribute("fill", a?.blocked ? "#ff6156" : a ? "#ffb347" : "#7d8791");
+      const phone = !!a?.mobile;      // a mobile browser: portrait phone and a dashed wireless link
+      for (const [k, v] of Object.entries(phone ? { x: 55, y: 175, width: 140, height: 240, rx: 18 } : { x: 30, y: 230, width: 190, height: 125, rx: 8 })) $("v2scr").setAttribute(k, v);
+      $("v2base").setAttribute("visibility", phone ? "hidden" : "visible"); cable.setAttribute("d", phone ? "M195 215 C 250 150 290 170 350 170" : "M235 365 C 290 365 270 170 350 170"); len = cable.getTotalLength();
+      cable.setAttribute("stroke-dasharray", phone ? "14 12" : "none"); cable.setAttribute("stroke", phone ? "#7cc0ff" : "#59636d"); },
     pulse(kind) {
       if (busy) return; busy = true;
       const c = $("v2pulse"), t0 = performance.now(), end = kind === "refused" ? .85 : 1; c.setAttribute("fill", COLORS[kind]); c.setAttribute("visibility", "visible");

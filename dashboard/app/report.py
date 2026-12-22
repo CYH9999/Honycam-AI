@@ -6,7 +6,7 @@ import time
 from .analyst import CLOUD_ADVICE, DOWNLOAD, SEVERITIES, analyse_rules
 
 MAX_COMMANDS = 12      # both limits keep the report on one or two pages
-MAX_ROWS = 24
+MAX_ROWS = 18
 
 
 def _short(text, n) -> str:
@@ -26,7 +26,7 @@ def _timeline(events: list[dict]) -> list[dict]:
     def flush():
         if failed:
             last = failed[-1]
-            who = f"{_short(last.get('username'), 24)} / {_short(last.get('password'), 24)}"
+            who = f"{_short(last.get('username'), 16)} / {_short(last.get('password'), 16)}"
             add(failed[0], f"{len(failed)} failed logins, last {who}" if len(failed) > 1 else f"Failed login {who}")
             failed.clear()
 
@@ -42,12 +42,12 @@ def _timeline(events: list[dict]) -> list[dict]:
             seen.add(proto)
             add(e, f"First {proto} connection")
         elif t == "login_attempt":
-            add(e, f"{proto} login accepted: {_short(e.get('username'), 24)} / {_short(e.get('password'), 24)}", True)
+            add(e, f"{proto} login accepted: {_short(e.get('username'), 16)} / {_short(e.get('password'), 16)}", True)
         elif t == "command":
             commands += 1
             if commands <= MAX_COMMANDS:
                 cmd = e.get("command", "")
-                add(e, ("Download attempt: " if DOWNLOAD.search(cmd) else "Command: ") + _short(cmd, 100))
+                add(e, ("Download attempt: " if DOWNLOAD.search(cmd) else "Command: ") + _short(cmd, 64))
         elif t == "honeytoken_read":
             add(e, "Opened the planted cloud password file (honeytoken)", True)
         elif t == "honeytoken_used":
@@ -74,6 +74,7 @@ def _timeline(events: list[dict]) -> list[dict]:
 
 def build_report(db, ip: str, sessions: list[dict]) -> dict:
     addr = ipaddress.ip_address(ip)              # raises ValueError: no rule for anything else
+    addr = type(addr)(int(addr))                 # numbers only: drops an IPv6 "%zone" text
     start = min(s["started"] for s in sessions)
     end = max(s["ended"] or s["last"] for s in sessions)
     # refused connections and the block belong to the visit, but not to a session
@@ -111,7 +112,7 @@ def build_report(db, ip: str, sessions: list[dict]) -> dict:
         "ip": str(addr), "created": time.time(), "start": start, "end": end,
         "services": sorted({s["proto"].upper() for s in sessions}), "connections": len(sessions),
         "actor": a["actor"], "severity": a["severity"], "goal": a["goal"], "summary": a["summary"],
-        "source": a["source"], "defence": defence, "reasons": a["reasons"], "techniques": a["techniques"],
+        "source": a["source"], "defence": defence, "reasons": [_short(r, 90) for r in a["reasons"]], "techniques": [{**t, "evidence": _short(t["evidence"], 76)} for t in a["techniques"]],
         "timeline": _timeline(events), "honeytoken": token, "blocked": blocked,
         "rule": f"{'iptables' if addr.version == 4 else 'ip6tables'} -I INPUT -s {addr} -j DROP",
     }

@@ -101,12 +101,20 @@ class DB:
                 if empty > 50 and r["id"] != sid:             # many empty connections must not push out the evidence
                     continue
             out.append(self._row(r))
+        if sid and all(s["id"] != sid for s in out):
+            return []
         return sorted(out, key=lambda s: s["started"])
 
     def ip_events(self, ip: str, start: float, end: float) -> list[dict]:
-        rows = self.c.execute("SELECT data FROM events WHERE src_ip=? AND ts BETWEEN ? AND ? ORDER BY id LIMIT 20000",
-                              (ip, start, end)).fetchall()
-        return [json.loads(r["data"]) for r in rows]
+        """Events for the report. Block and honeytoken events have their own query,
+        so a flood of other events cannot push them out."""
+        rows = []
+        for types, limit in ((("ip_blocked", "honeytoken_read", "honeytoken_used"), 500),
+                             (("session_start", "login_attempt", "command", "connection_refused"), 20000)):
+            rows += self.c.execute(f"SELECT id, data FROM events WHERE src_ip=? AND ts BETWEEN ? AND ? AND type IN "
+                                   f"({','.join('?' * len(types))}) ORDER BY id LIMIT ?",
+                                   (ip, start, end, *types, limit)).fetchall()
+        return [json.loads(r["data"]) for r in sorted(rows, key=lambda r: r["id"])]
 
     def after(self, etype: str, ts: float) -> list[dict]:
         rows = self.c.execute("SELECT data FROM events WHERE type=? AND ts>=? ORDER BY id LIMIT 500", (etype, ts)).fetchall()

@@ -13,6 +13,7 @@ const ago = ts => { const s = Math.max(0, Math.round(Date.now() / 1000 - ts)); r
 
 const sessions = new Map();       // id -> session row (from the database)
 let focus = null;                 // {ip} = one attacker, all connections · {ip, id} = one session chosen by hand
+const phones = new Set();         // addresses whose last connection was a mobile browser
 let gpio = null, online = false, soundOn = false, actx = null, view = null;
 
 // ------------------------------------------------------------------ board view (3D, or 2D without WebGL)
@@ -38,7 +39,9 @@ function showBoard() {
   view?.setState(online ? gpio : null);
   const ip = gpio?.target, shows = gpio?.display?.[0] === "BLOCKED" ? gpio.display[1] : null;   // the block is on the device display now
   const blocked = focus && gpio?.blocked?.includes(focus.ip);
-  view?.setAttacker(!online ? null : shows ? { ip: shows, blocked: true, proto: "" } : ip ? { ip, proto: gpio.target_proto || "" } : blocked ? { ip: focus.ip, blocked: true, proto: "" } : null);
+  if (ip) phones[gpio.target_mobile ? "add" : "delete"](ip);
+  const gone = a => ({ ip: a, blocked: true, proto: "", mobile: phones.has(a) });
+  view?.setAttacker(!online ? null : shows ? gone(shows) : ip ? { ip, proto: gpio.target_proto || "", mobile: !!gpio.target_mobile } : blocked ? gone(focus.ip) : null);
   $("bBlock").textContent = ip ? `Block attacker ${ip}` : "Block attacker";
   renderStages();
 }
